@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">WADriveSync Web</string>
+    <string name="notification_listener_label">WADriveSync Web Listener</string>
+    <string name="accessibility_service_label">WADriveSync Web Accessibility</string>
+    <string name="accessibility_service_description">Not required — WADriveSync Web captures directly from embedded WhatsApp Web.</string>
+</resources>

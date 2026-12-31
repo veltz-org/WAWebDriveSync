@@ -1,0 +1,9 @@
+WADriveSync
+Copyright 2026 veltz-org
+
+This product includes software developed by veltz-org and contributors
+under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party runtime dependencies (Jetpack Compose, AndroidX WorkManager,
+DocumentFile, Coroutines, Material Icons, Desugar JDK) remain subject to
+their respective open-source licenses as declared in Gradle build metadata.
