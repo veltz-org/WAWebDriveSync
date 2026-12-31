@@ -2,31 +2,55 @@ package com.veltz_org.wadrivesync.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veltz_org.wadrivesync.ui.components.AppBannerTone
+import com.veltz_org.wadrivesync.ui.components.AppDesignTokens
 import com.veltz_org.wadrivesync.ui.components.AppFeedbackBanner
 import com.veltz_org.wadrivesync.ui.components.AppTopBar
 import com.veltz_org.wadrivesync.web.WhatsAppWebBridge
@@ -43,6 +67,8 @@ fun createPersistentWhatsAppWebView(
     bridge: WhatsAppWebBridge,
     observerJs: String,
     getTrackedTitles: () -> List<String>,
+    onProgressChanged: (Int) -> Unit = {},
+    onErrorChanged: (String?) -> Unit = {},
     onPageLoaded: (WebView) -> Unit = {}
 ): WebView {
     return WebView(context).apply {
@@ -50,6 +76,7 @@ fun createPersistentWhatsAppWebView(
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         settings.apply {
             javaScriptEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
             domStorageEnabled = true
             databaseEnabled = true
             useWideViewPort = true
@@ -57,19 +84,75 @@ fun createPersistentWhatsAppWebView(
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             cacheMode = WebSettings.LOAD_DEFAULT
             userAgentString = WHATSAPP_DESKTOP_USER_AGENT
         }
         addJavascriptInterface(bridge, "WaDriveBridge")
-        webChromeClient = WebChromeClient()
+        webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                super.onProgressChanged(view, newProgress)
+                onProgressChanged(newProgress.coerceIn(0, 100))
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                val origin = request?.origin?.toString().orEmpty()
+                if (origin.contains("whatsapp.com", ignoreCase = true)) {
+                    request?.grant(request.resources)
+                } else {
+                    request?.deny()
+                }
+            }
+        }
         webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
+            private fun injectObserver(view: WebView?) {
                 if (view != null && observerJs.isNotBlank()) {
                     view.evaluateJavascript(observerJs) {
                         pushTrackedGroupsToWebView(view, getTrackedTitles())
                         onPageLoaded(view)
                     }
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val uri = request?.url ?: return false
+                val host = uri.host.orEmpty().lowercase()
+                if (host.contains("whatsapp.com") || host.contains("whatsapp.net") || host.contains("wa.me")) {
+                    return false
+                }
+                return runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                    true
+                }.getOrDefault(false)
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                onErrorChanged(null)
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                injectObserver(view)
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                injectObserver(view)
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true) {
+                    val desc = error?.description?.toString().orEmpty().ifBlank { "Could not load WhatsApp Web." }
+                    onErrorChanged(desc)
                 }
             }
         }
@@ -118,14 +201,19 @@ fun logoutWhatsAppWeb(webView: WebView?) {
 }
 
 /**
- * Exact WADriveSync-styled header & helper banner rendered above the persistent WebView
- * when [AppScreen.WhatsAppWeb] is visible.
+ * WADriveSync-styled header, loading bar, error retry banner, phone-login hint,
+ * and 1-tap "+ Track" pill rendered above the persistent WhatsApp Web WebView.
  */
 @Composable
 fun WhatsAppWebChromeOverlay(
     isLinked: Boolean,
     statusLabel: String,
+    activeChat: String?,
+    isActiveChatTracked: Boolean,
+    loadProgress: Int,
+    loadError: String?,
     desktopFit: Boolean,
+    onTrackActiveChat: () -> Unit,
     onToggleDesktopFit: () -> Unit,
     onScanTrackedNow: () -> Unit,
     onReload: () -> Unit,
@@ -164,7 +252,83 @@ fun WhatsAppWebChromeOverlay(
                 }
             }
         )
-        AnimatedVisibility(visible = !isLinked) {
+        if (loadProgress in 1..99) {
+            LinearProgressIndicator(
+                progress = { loadProgress / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+            )
+        }
+        AnimatedVisibility(visible = !loadError.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppFeedbackBanner(
+                    message = loadError ?: "Failed to load WhatsApp Web.",
+                    tone = AppBannerTone.ERROR,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onReload) {
+                    Text("Retry")
+                }
+            }
+        }
+        AnimatedVisibility(visible = isLinked && !activeChat.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = activeChat.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                val (okBg, okFg) = AppDesignTokens.successColors()
+                FilledTonalButton(
+                    onClick = onTrackActiveChat,
+                    enabled = !isActiveChatTracked,
+                    shape = AppDesignTokens.PillShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = if (isActiveChatTracked) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            disabledContainerColor = okBg,
+                            disabledContentColor = okFg
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (isActiveChatTracked) Icons.Default.Check else Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isActiveChatTracked) "Tracking" else "Track chat",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(visible = !isLinked && loadError.isNullOrBlank()) {
             AppFeedbackBanner(
                 message = "Using this same phone? Tap 'Log in with phone number' on WhatsApp Web below — no second camera needed.",
                 tone = AppBannerTone.INFO,

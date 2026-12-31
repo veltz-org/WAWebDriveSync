@@ -396,11 +396,30 @@ object FolderSyncManager {
                 val deleted = runCatching { createdProbe.delete() }.getOrDefault(false)
                 val removedLegacyGs = cleanupLegacyPlainTextScriptFilesInSafRootLocked(rootDoc) +
                     cleanupLegacyPlainTextScriptFilesInLocalRoot(context)
+                val runtimeSaved = runCatching {
+                    val existing = rootDoc.listFiles().firstOrNull {
+                        it.isFile && it.name.equals(DriveLinkerScript.GAS_RUNTIME_FILE_NAME, ignoreCase = true)
+                    }
+                    val target = existing ?: rootDoc.createFile("application/json", DriveLinkerScript.GAS_RUNTIME_FILE_NAME)
+                    if (target != null) {
+                        val runtimeBytes = DriveLinkerScript.buildGasRuntimeJson().toByteArray(Charsets.UTF_8)
+                        context.contentResolver.openOutputStream(target.uri, "wt")?.use { out ->
+                            out.write(runtimeBytes)
+                            out.flush()
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }.getOrDefault(false)
                 context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                     .putString(KEY_LEGACY_GS_CLEANED_TREE_URI, getPersistedTreeUri(context)?.toString())
                     .apply()
                 val suffix = buildString {
                     append(if (deleted) "and cleaned up" else "successfully")
+                    if (runtimeSaved) {
+                        append(" · auto-updating Web Viewer runtime saved")
+                    }
                     if (removedLegacyGs > 0) {
                         append(" · removed $removedLegacyGs legacy .gs file(s)")
                     }

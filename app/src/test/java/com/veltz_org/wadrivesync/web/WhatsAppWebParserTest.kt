@@ -152,4 +152,65 @@ class WhatsAppWebParserTest {
         assertTrue(batch.candidates[0].messageText.contains("Sunday (3)"))
         assertEquals("📄 slides.pdf\nHere is the PDF", batch.candidates[1].messageText)
     }
+
+    @Test
+    fun parsePayloadFormatsLocationsContactsAudioVideoGifsStickersAndForwarded() {
+        val json = """
+            {
+              "type": "messages",
+              "chatName": "Class Chat",
+              "messages": [
+                {
+                  "id": "m1",
+                  "senderName": "Dana",
+                  "fromMe": false,
+                  "text": "",
+                  "locationText": "Tel Aviv (https://maps.google.com/?q=32.08,34.78)"
+                },
+                {
+                  "id": "m2",
+                  "senderName": "Avi",
+                  "fromMe": false,
+                  "text": "",
+                  "contactText": "Dr. Cohen",
+                  "isForwarded": true
+                },
+                {
+                  "id": "m3",
+                  "senderName": "Noa",
+                  "fromMe": false,
+                  "text": "",
+                  "audioLabel": "Voice message (0:42)"
+                },
+                {
+                  "id": "m4",
+                  "fromMe": false,
+                  "text": "",
+                  "mediaKind": "video"
+                },
+                {
+                  "id": "m5",
+                  "fromMe": false,
+                  "text": "",
+                  "mediaKind": "gif"
+                },
+                {
+                  "id": "m6",
+                  "fromMe": false,
+                  "text": "",
+                  "mediaKind": "sticker"
+                }
+              ]
+            }
+        """.trimIndent()
+        val batch = WhatsAppWebParser.parsePayload(json, zoneId = zone) as WebBridgeEvent.CapturedBatch
+        assertEquals(6, batch.candidates.size)
+        assertEquals("Dana", batch.candidates[0].senderName)
+        assertEquals("📍 Tel Aviv (https://maps.google.com/?q=32.08,34.78)", batch.candidates[0].messageText)
+        assertEquals("↪️ Forwarded\n👤 Contact · Dr. Cohen", batch.candidates[1].messageText)
+        assertEquals("🎤 Voice message (0:42)", batch.candidates[2].messageText)
+        assertEquals("🎥 Video", batch.candidates[3].messageText)
+        assertEquals("🎥 GIF", batch.candidates[4].messageText)
+        assertEquals("Sticker", batch.candidates[5].messageText)
+    }
 }

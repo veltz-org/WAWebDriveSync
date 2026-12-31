@@ -1,18 +1,26 @@
 (function () {
-  if (window.__waDriveWebInstalled) return;
+  if (window.__waDriveWebInstalled) {
+    if (typeof window.__waDriveTick === 'function') {
+      try { window.__waDriveTick(); } catch (e) {}
+    }
+    return;
+  }
   window.__waDriveWebInstalled = true;
 
   var sentFingerprints = new Map();
   var trackedNormalized = [];
   var lastChatsSig = '';
+  var knownChatsMap = new Map();
   var lastLoggedIn = null;
   var lastActiveChat = null;
   var lastUserInteractionMs = Date.now();
   var lastAutoVisitMs = 0;
   var autoVisitCursor = 0;
   var timer = null;
+  var scrollTimer = null;
+  var paneScrollBound = null;
   var imageSentIds = new Set();
-  var MAX_IMAGE_BYTES = 1200000;
+  var MAX_IMAGE_BYTES = 1500000;
 
   function normKey(s) {
     return String(s || '')
@@ -41,40 +49,78 @@
     return Boolean(document.querySelector('#pane-side'));
   }
 
+  function isSubtitleNoise(text) {
+    var t = normKey(text);
+    if (!t) return true;
+    return (
+      t === 'online' ||
+      t === 'typing...' ||
+      t === 'recording audio...' ||
+      t.indexOf('last seen') === 0 ||
+      t.indexOf('click here for') === 0 ||
+      t.indexOf('tap here for') === 0 ||
+      t.indexOf('נראה לאחרונה') === 0 ||
+      t.indexOf('מחובר') === 0 ||
+      t.indexOf('מקליד') === 0 ||
+      t.indexOf('לחץ כאן') === 0 ||
+      t.indexOf('פרטי הקבוצה') !== -1
+    );
+  }
+
   function getActiveChatName() {
     var header = document.querySelector('#main header');
     if (!header) return '';
-    var titleEl = header.querySelector('span[title][dir="auto"], span[dir="auto"], h2');
-    return titleEl ? String(titleEl.getAttribute('title') || titleEl.textContent || '').trim() : '';
+    var explicit = header.querySelector('[data-testid="conversation-info-header-chat-title"]');
+    if (explicit) {
+      var ev = String(explicit.getAttribute('title') || explicit.textContent || '').trim();
+      if (ev && !isSubtitleNoise(ev)) return ev;
+    }
+    var spans = header.querySelectorAll('span[dir="auto"][title], span[title], span[dir="auto"], h2');
+    for (var i = 0; i < spans.length; i++) {
+      var txt = String(spans[i].getAttribute('title') || spans[i].textContent || '').trim();
+      if (!txt || isSubtitleNoise(txt)) continue;
+      return txt;
+    }
+    return '';
   }
 
   function parseUnreadCount(row) {
-    var badge = row.querySelector('[aria-label*="unread" i], span[data-testid="icon-unread-count"]');
+    var badge = row.querySelector('[aria-label*="unread" i], [aria-label*="שלא נקראו" i], span[data-testid="icon-unread-count"]');
     if (!badge) return 0;
     var raw = String(badge.getAttribute('aria-label') || badge.textContent || '');
     var m = raw.match(/(\d+)/);
     return m ? parseInt(m[1], 10) : 1;
   }
 
+  function bindPaneScrollListener() {
+    var side = document.querySelector('#pane-side');
+    if (!side || paneScrollBound === side) return;
+    paneScrollBound = side;
+    side.addEventListener('scroll', function () {
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(tick, 350);
+    }, { passive: true });
+  }
+
   function scanChats() {
     var side = document.querySelector('#pane-side');
     if (!side) return [];
-    var seen = new Set();
-    var out = [];
-    var rows = side.querySelectorAll('[role="listitem"], [role="row"]');
+    bindPaneScrollListener();
+    var rows = side.querySelectorAll('[data-testid="cell-frame-container"], [role="listitem"], [role="row"]');
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
-      var titleEl = row.querySelector('span[title][dir="auto"], span[title]');
+      var titleEl = row.querySelector('[data-testid="cell-frame-title"] span[title], [data-testid="cell-frame-title"] span, span[title][dir="auto"], span[title]');
       if (!titleEl) continue;
       var name = String(titleEl.getAttribute('title') || titleEl.textContent || '').trim();
-      if (!name) continue;
+      if (!name || isSubtitleNoise(name)) continue;
       var key = normKey(name);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      var isGroup = Boolean(row.querySelector('[data-icon="default-group"], [data-icon="group"], [data-icon="community"]'));
+      if (!key) continue;
+      var isGroup = Boolean(row.querySelector('[data-icon="default-group"], [data-icon="group"], [data-icon="community"], [data-icon="default-community-refreshed-32"]'));
       var unreadCount = parseUnreadCount(row);
-      out.push({ name: name, isGroup: isGroup, unreadCount: unreadCount });
+      knownChatsMap.set(key, { name: name, isGroup: isGroup, unreadCount: unreadCount });
     }
+    var out = [];
+    knownChatsMap.forEach(function (val) { out.push(val); });
     return out;
   }
 
@@ -107,14 +153,17 @@
     if (!forceScan && now - lastUserInteractionMs < 10000) return;
     if (now - lastAutoVisitMs < 2000) return;
 
-    var rows = side.querySelectorAll('[role="listitem"], [role="row"]');
+    var rows = side.querySelectorAll('[data-testid="cell-frame-container"], [role="listitem"], [role="row"]');
     var candidates = [];
+    var seen = new Set();
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
-      var titleEl = row.querySelector('span[title][dir="auto"], span[title]');
+      var titleEl = row.querySelector('[data-testid="cell-frame-title"] span[title], span[title][dir="auto"], span[title]');
       if (!titleEl) continue;
       var name = String(titleEl.getAttribute('title') || titleEl.textContent || '').trim();
-      if (!isTrackedName(name)) continue;
+      var key = normKey(name);
+      if (!key || seen.has(key) || !isTrackedName(name)) continue;
+      seen.add(key);
       var unread = parseUnreadCount(row);
       if (unread > 0 || forceScan) {
         candidates.push({ row: row, name: name, unread: unread });
@@ -153,7 +202,7 @@
     } else {
       year = c < 100 ? 2000 + c : c;
       if (ampm) {
-        month = a; day = b;
+        if (a > 12) { day = a; month = b; } else { month = a; day = b; }
       } else if (a > 12) {
         day = a; month = b;
       } else if (b > 12) {
@@ -166,8 +215,16 @@
     return isNaN(dt.getTime()) ? 0 : dt.getTime();
   }
 
+  function extractFallbackSender(el) {
+    var senderEl = el.querySelector('[data-testid="author"], [aria-label*="Maybe"], span[dir="auto"][style*="color"]');
+    if (!senderEl) return '';
+    var txt = String(senderEl.textContent || '').trim();
+    if (!txt || txt.length > 64) return '';
+    return txt;
+  }
+
   function extractQuoted(el) {
-    var quoteBtn = el.querySelector('[aria-label*="Quoted message" i], .quoted-mention, [data-testid="quoted-message"]');
+    var quoteBtn = el.querySelector('[aria-label*="Quoted message" i], [aria-label*="הודעה מצוטטת" i], .quoted-mention, [data-testid="quoted-message"]');
     if (!quoteBtn) return { sender: '', text: '' };
     var root = quoteBtn.closest('[role="button"]') || quoteBtn;
     var spans = root.querySelectorAll('span[dir="auto"], span[dir="ltr"], span[dir="rtl"]');
@@ -182,13 +239,17 @@
   }
 
   function extractReactions(el) {
-    var reactBtns = el.querySelectorAll('button[aria-label*="reaction" i], [data-testid="reactions-bubble"] span');
+    var reactBtns = el.querySelectorAll('button[aria-label*="reaction" i], button[aria-label*="תגוב" i], [data-testid="reactions-bubble"] span');
     var seen = new Set();
     var out = [];
     for (var i = 0; i < reactBtns.length; i++) {
       var raw = String(reactBtns[i].getAttribute('aria-label') || reactBtns[i].textContent || '').trim();
       if (!raw) continue;
-      var cleaned = raw.replace(/^reactions?\s*/i, '').replace(/view reactions?/i, '').trim();
+      var cleaned = raw
+        .replace(/^reactions?\s*/i, '')
+        .replace(/view reactions?/i, '')
+        .replace(/הצגת\s+תגובות/i, '')
+        .trim();
       if (cleaned && cleaned.length <= 24 && !seen.has(cleaned)) {
         seen.add(cleaned);
         out.push(cleaned);
@@ -198,13 +259,13 @@
   }
 
   function extractPollLines(el) {
-    var poll = el.querySelector('[data-testid="poll-bubble"], [aria-label*="poll" i]');
+    var poll = el.querySelector('[data-testid="poll-bubble"], [aria-label*="poll" i], [aria-label*="סקר" i]');
     if (!poll) return [];
     var items = poll.querySelectorAll('span[dir="auto"], [role="progressbar"]');
     var lines = [];
     for (var i = 0; i < items.length; i++) {
       var t = String(items[i].textContent || items[i].getAttribute('aria-label') || '').trim();
-      if (t && lines.indexOf(t) === -1 && lines.length < 16) {
+      if (t && lines.indexOf(t) === -1 && lines.length < 18) {
         lines.push(t);
       }
     }
@@ -212,11 +273,52 @@
   }
 
   function extractDocName(el) {
-    var doc = el.querySelector('[data-testid="document-thumb"], [data-icon="document-PDF"], [data-icon="document-generic"]');
+    var doc = el.querySelector('[data-testid="document-thumb"], [data-icon="document-PDF"], [data-icon="document-generic"], [data-icon="media-doc"]');
     if (!doc) return '';
     var container = doc.closest('[role="button"], .copyable-text') || el;
     var nameEl = container.querySelector('span[title], span[dir="auto"]');
     return nameEl ? String(nameEl.getAttribute('title') || nameEl.textContent || '').trim() : '';
+  }
+
+  function extractLocation(el) {
+    var mapLink = el.querySelector('a[href*="maps.google"], a[href*="google.com/maps"], a[href*="maps.app.goo.gl"]');
+    var locCard = el.querySelector('[data-testid="location-card"], [data-icon="location"], [aria-label*="location" i], [aria-label*="מיקום" i]');
+    if (!mapLink && !locCard) return '';
+    var url = mapLink ? String(mapLink.getAttribute('href') || '').trim() : '';
+    var labelEl = (locCard || mapLink).closest('[role="button"], a') || el;
+    var txt = String((labelEl.querySelector('span[dir="auto"]') || {}).textContent || '').trim();
+    if (txt && url) return txt + ' (' + url + ')';
+    if (txt) return txt;
+    return url || 'Location';
+  }
+
+  function extractContact(el) {
+    var vcard = el.querySelector('[data-testid="vcard"], [data-icon="default-user"], [aria-label*="view contact" i], [aria-label*="הצגת איש קשר" i]');
+    if (!vcard) return '';
+    var card = vcard.closest('[data-testid="msg-container"], [role="button"]') || el;
+    var nameEl = card.querySelector('span[title], span[dir="auto"]');
+    var name = nameEl ? String(nameEl.getAttribute('title') || nameEl.textContent || '').trim() : '';
+    return name || 'Contact card';
+  }
+
+  function extractAudioLabel(el) {
+    var audio = el.querySelector('[data-testid="audio-play"], [data-icon="ptt-status"], [data-icon="audio-play"], [aria-label*="voice message" i], [aria-label*="הודעה קולית" i]');
+    if (!audio) return '';
+    var durEl = el.querySelector('[data-testid="audio-duration"], span[aria-label*=":"]');
+    var dur = durEl ? String(durEl.textContent || durEl.getAttribute('aria-label') || '').trim() : '';
+    return dur ? ('Voice message (' + dur + ')') : 'Voice message';
+  }
+
+  function extractLinks(el) {
+    var anchors = el.querySelectorAll('a[href^="http"]');
+    var out = [];
+    for (var i = 0; i < anchors.length; i++) {
+      var href = String(anchors[i].getAttribute('href') || '').trim();
+      if (href && out.indexOf(href) === -1 && href.indexOf('maps.google') === -1 && out.length < 5) {
+        out.push(href);
+      }
+    }
+    return out;
   }
 
   function tryFetchBlobImage(el, msgId, chatName, baseMsg) {
@@ -256,40 +358,67 @@
       var textEl = el.querySelector('.selectable-text span, span.selectable-text');
       var text = textEl ? String(textEl.textContent || '').trim() : '';
       var rawContent = String(el.textContent || '');
-      var isDeleted = /this message was deleted|you deleted this message/i.test(rawContent);
-      var isEdited = /\bedited\b/i.test(String((el.querySelector('[data-testid="msg-meta"]') || el).textContent || '').slice(-40));
+      var isDeleted = /this message was deleted|you deleted this message|הודעה זו נמחקה|מחקת הודעה זו/i.test(rawContent);
+      var metaText = String((el.querySelector('[data-testid="msg-meta"]') || el).textContent || '').slice(-48);
+      var isEdited = /\bedited\b|נערכה/i.test(metaText);
+      var isForwarded = Boolean(el.querySelector('[data-icon="forwarded"]')) || /forwarded|הועברה/i.test(rawContent.slice(0, 48));
       var quoted = extractQuoted(el);
       var reactions = extractReactions(el);
       var pollLines = extractPollLines(el);
       var docName = extractDocName(el);
+      var locationText = extractLocation(el);
+      var contactText = extractContact(el);
+      var audioLabel = extractAudioLabel(el);
+      var hasVideo = Boolean(el.querySelector('video, [data-testid="media-play"], [data-icon="media-play"]'));
+      var hasSticker = Boolean(el.querySelector('[data-testid="sticker"], img[alt*="sticker" i]'));
+      var hasGif = Boolean(el.querySelector('[data-icon="gif"], [aria-label*="GIF" i]'));
       var hasImg = Boolean(el.querySelector('img[src^="blob:"]'));
+      var links = extractLinks(el);
+      var mediaKind = hasVideo ? 'video' : (audioLabel ? 'audio' : (hasSticker ? 'sticker' : (hasGif ? 'gif' : (locationText ? 'location' : (contactText ? 'contact' : (docName ? 'document' : (pollLines.length ? 'poll' : (hasImg ? 'image' : ''))))))));
 
-      if (!text && !isDeleted && !pollLines.length && !docName && !hasImg) continue;
+      if (!text && !isDeleted && !pollLines.length && !docName && !locationText && !contactText && !audioLabel && !hasVideo && !hasSticker && !hasGif && !hasImg) {
+        continue;
+      }
+
+      if (text && links.length) {
+        for (var l = 0; l < links.length; l++) {
+          if (text.indexOf(links[l]) === -1) {
+            text = text + '\n' + links[l];
+          }
+        }
+      }
 
       var fromMe = dataId.indexOf('true_') === 0 || Boolean(el.closest('.message-out'));
-      var fp = [text, isDeleted ? '1' : '0', isEdited ? '1' : '0', reactions, pollLines.join('|'), docName].join('~');
+      var fallbackSender = (!fromMe && !prePlainText) ? extractFallbackSender(el) : '';
+      var fp = [text, isDeleted ? '1' : '0', isEdited ? '1' : '0', reactions, pollLines.join('|'), docName, locationText, contactText, audioLabel, mediaKind].join('~');
       var prevFp = sentFingerprints.get(dataId);
       var msgObj = {
         id: dataId,
         chatName: chatName,
         prePlainText: prePlainText,
+        senderName: fallbackSender,
         timestampMs: parsePrePlainTextMs(prePlainText) || Date.now(),
         fromMe: fromMe,
         text: isDeleted ? '' : text,
         isDeleted: isDeleted,
         isEdited: isEdited,
+        isForwarded: isForwarded,
+        mediaKind: mediaKind,
         replyToSender: quoted.sender,
         replyToText: quoted.text,
         reactions: reactions,
         pollLines: pollLines,
-        docName: docName
+        docName: docName,
+        locationText: locationText,
+        contactText: contactText,
+        audioLabel: audioLabel
       };
 
       if (prevFp !== fp) {
         sentFingerprints.set(dataId, fp);
         batch.push(msgObj);
       }
-      if (hasImg && !isDeleted) {
+      if (hasImg && !hasSticker && !isDeleted) {
         tryFetchBlobImage(el, dataId, chatName, msgObj);
       }
     }
@@ -325,8 +454,10 @@
 
   function schedule() {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(tick, 450);
+    timer = setTimeout(tick, 400);
   }
+
+  window.__waDriveTick = tick;
 
   window.__waDriveSetTracked = function (titlesJson) {
     try {
@@ -340,8 +471,9 @@
   };
 
   window.__waDriveScanTrackedNow = function () {
+    lastChatsSig = '';
     maybeAutoVisitTracked(true);
-    setTimeout(tick, 900);
+    setTimeout(tick, 800);
   };
 
   var observer = new MutationObserver(schedule);
@@ -349,6 +481,6 @@
     childList: true,
     subtree: true
   });
-  setInterval(tick, 2500);
+  setInterval(tick, 2200);
   tick();
 })();

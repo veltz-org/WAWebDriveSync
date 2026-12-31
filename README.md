@@ -1,6 +1,6 @@
 # WAWebDriveSync
 
-**Current Version:** `v2.0.0` (build `1` — see [version.properties](version.properties))
+**Current Version:** `v2.0.1` (build `2` — see [version.properties](version.properties))
 
 Android-only fork of [WADriveSync](https://github.com/veltz-org/WAdrivesync) that keeps the exact same Material 3 UI, adaptive icon, appearance themes, encrypted HTML generator, SAF Google Drive sync, and Apps Script viewer — while replacing Notification Access & Accessibility scraping with a **persistent embedded WhatsApp Web engine** (`WebView` + JS observer bridge).
 

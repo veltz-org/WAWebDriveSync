@@ -208,7 +208,7 @@ fun AppsScriptSetupSection(
                 )
                 if (verificationResult.isSuccess) {
                     AppStatusPill(
-                        text = "Auto-Updates On",
+                        text = "Auto-Updates Saved in Drive",
                         containerColor = okBg,
                         contentColor = okFg
                     )

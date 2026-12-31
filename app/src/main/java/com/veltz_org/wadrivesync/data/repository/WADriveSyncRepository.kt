@@ -9244,7 +9244,7 @@ class WADriveSyncRepository private constructor(context: Context) {
         private const val STORE_FILE_NAME = "wadrivesync_store.json"
         private const val DIAGNOSTICS_FILE_NAME = "diagnostics.log"
         private const val MAX_DIAGNOSTIC_EVENTS = 1_000
-        private const val MAX_RECENT_CHAT_TITLES = 15
+        private const val MAX_RECENT_CHAT_TITLES = 200
 
         @Volatile
         private var instance: WADriveSyncRepository? = null

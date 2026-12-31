@@ -181,9 +181,11 @@ object DriveLinkerScript {
         """.trimIndent().replace("\n", "")
         val payload = JSONObject().apply {
             put("version", BuildConfig.VERSION_NAME)
+            put("appId", BuildConfig.APPLICATION_ID)
             put("scriptVersion", CANONICAL_SCRIPT_VERSION)
             put("schemaVersion", SCRIPT_PROTOCOL_VERSION)
             put("autoUpdateMode", "drive_runtime")
+            put("updatedAtMs", System.currentTimeMillis())
             put("extraCss", extraCss)
             put("extraJs", extraJs)
         }

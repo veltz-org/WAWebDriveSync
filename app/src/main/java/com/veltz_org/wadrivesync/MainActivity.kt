@@ -250,6 +250,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val isWhatsAppWebLinked by viewModel.isWhatsAppWebLinked.collectAsStateWithLifecycle()
+                val whatsAppWebActiveChat by viewModel.whatsAppWebActiveChat.collectAsStateWithLifecycle()
                 val whatsAppWebStatusLabel by viewModel.whatsAppWebStatusLabel.collectAsStateWithLifecycle()
                 val trackedGroupTitles by viewModel.trackedGroupTitles.collectAsStateWithLifecycle()
                 val observerJs = remember(context) {
@@ -259,10 +260,30 @@ class MainActivity : ComponentActivity() {
                 }
                 var webViewRef by remember { mutableStateOf<WebView?>(null) }
                 var webDesktopFit by remember { mutableStateOf(true) }
+                var webLoadProgress by remember { mutableStateOf(0) }
+                var webLoadError by remember { mutableStateOf<String?>(null) }
                 val latestTrackedRef = androidx.compose.runtime.rememberUpdatedState(trackedGroupTitles)
+                val isActiveChatTracked = remember(whatsAppWebActiveChat, trackedGroupTitles) {
+                    val active = whatsAppWebActiveChat?.trim().orEmpty()
+                    active.isNotEmpty() && NotificationParser.matchTrackedGroup(active, trackedGroupTitles) != null
+                }
 
                 LaunchedEffect(trackedGroupTitles, webViewRef) {
                     pushTrackedGroupsToWebView(webViewRef, trackedGroupTitles)
+                }
+
+                DisposableEffect(lifecycleOwner, webViewRef) {
+                    val webLifecycleObserver = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> webViewRef?.onResume()
+                            Lifecycle.Event.ON_PAUSE -> webViewRef?.onPause()
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(webLifecycleObserver)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(webLifecycleObserver)
+                    }
                 }
 
                 DisposableEffect(Unit) {
@@ -291,7 +312,31 @@ class MainActivity : ComponentActivity() {
                             WhatsAppWebChromeOverlay(
                                 isLinked = isWhatsAppWebLinked,
                                 statusLabel = whatsAppWebStatusLabel,
+                                activeChat = whatsAppWebActiveChat,
+                                isActiveChatTracked = isActiveChatTracked,
+                                loadProgress = webLoadProgress,
+                                loadError = webLoadError,
                                 desktopFit = webDesktopFit,
+                                onTrackActiveChat = {
+                                    val chat = whatsAppWebActiveChat?.trim().orEmpty()
+                                    if (chat.isNotEmpty()) {
+                                        val added = viewModel.addTrackedGroup(
+                                            name = chat,
+                                            customDisplayName = null,
+                                            isIncognito = false,
+                                            filters = com.veltz_org.wadrivesync.data.model.GroupFilterConfig.NONE,
+                                            customAccentHex = null,
+                                            syncEnabled = true,
+                                            obfuscateFolderName = false,
+                                            mentionAlertEnabled = false
+                                        )
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            if (added) "Tracking \"$chat\"" else "\"$chat\" is already tracked",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
                                 onToggleDesktopFit = {
                                     webDesktopFit = !webDesktopFit
                                     setWhatsAppWebFitZoom(webViewRef, webDesktopFit)
@@ -304,7 +349,10 @@ class MainActivity : ComponentActivity() {
                                         android.widget.Toast.LENGTH_SHORT
                                     ).show()
                                 },
-                                onReload = { webViewRef?.loadUrl(WHATSAPP_WEB_URL) },
+                                onReload = {
+                                    webLoadError = null
+                                    webViewRef?.loadUrl(WHATSAPP_WEB_URL)
+                                },
                                 onBack = { viewModel.navigateBackFromWhatsAppWeb() }
                             )
                         }
@@ -317,7 +365,9 @@ class MainActivity : ComponentActivity() {
                                     context = ctx,
                                     bridge = viewModel.webBridge,
                                     observerJs = observerJs,
-                                    getTrackedTitles = { latestTrackedRef.value }
+                                    getTrackedTitles = { latestTrackedRef.value },
+                                    onProgressChanged = { webLoadProgress = it },
+                                    onErrorChanged = { webLoadError = it }
                                 ).also { webViewRef = it }
                             },
                             update = { view ->

@@ -158,29 +158,50 @@ object WhatsAppWebParser {
                     val isEdited = m.optBoolean("isEdited", false)
                     val rawText = m.optString("text").trim()
                     val docName = m.optString("docName").trim()
+                    val locationText = m.optString("locationText").trim()
+                    val contactText = m.optString("contactText").trim()
+                    val audioLabel = m.optString("audioLabel").trim()
+                    val mediaKind = m.optString("mediaKind").trim().lowercase()
+                    val isForwarded = m.optBoolean("isForwarded", false)
                     val pollLines = m.optJSONArray("pollLines")?.toStringList().orEmpty()
                     val imageUrl = m.optString("imageDataUrl").trim().takeIf { it.startsWith("data:image/") }
                     if (imageUrl != null && inlineImageUrl == null) {
                         inlineImageUrl = imageUrl
                     }
 
-                    val messageText = when {
+                    val bodyText = when {
                         isDeleted -> ""
                         pollLines.isNotEmpty() -> buildString {
-                            append("Poll: ")
+                            append("📊 Poll: ")
                             append(pollLines.joinToString("\n"))
                         }
                         docName.isNotEmpty() && rawText.isEmpty() -> "📄 $docName"
                         docName.isNotEmpty() -> "📄 $docName\n$rawText"
+                        locationText.isNotEmpty() && rawText.isEmpty() -> "📍 $locationText"
+                        locationText.isNotEmpty() -> "📍 $locationText\n$rawText"
+                        contactText.isNotEmpty() && rawText.isEmpty() -> "👤 Contact · $contactText"
+                        contactText.isNotEmpty() -> "👤 Contact · $contactText\n$rawText"
+                        audioLabel.isNotEmpty() && rawText.isEmpty() -> "🎤 $audioLabel"
+                        audioLabel.isNotEmpty() -> "🎤 $audioLabel\n$rawText"
+                        mediaKind == "video" && rawText.isEmpty() -> "🎥 Video"
+                        mediaKind == "gif" && rawText.isEmpty() -> "🎥 GIF"
+                        mediaKind == "sticker" && rawText.isEmpty() -> "Sticker"
                         rawText.isEmpty() && imageUrl != null -> "📷 Photo"
                         else -> rawText
+                    }
+                    val messageText = if (isForwarded && bodyText.isNotEmpty() && !isDeleted) {
+                        "↪️ Forwarded\n$bodyText"
+                    } else {
+                        bodyText
                     }
 
                     if (messageText.isEmpty() && !isDeleted && imageUrl == null) continue
 
+                    val fallbackSender = m.optString("senderName").trim()
                     val senderName = when {
                         fromMe -> "You"
                         preParsed != null && preParsed.senderName.isNotBlank() -> preParsed.senderName
+                        fallbackSender.isNotBlank() -> fallbackSender
                         else -> chatName
                     }
                     val ts = preParsed?.timestampMs

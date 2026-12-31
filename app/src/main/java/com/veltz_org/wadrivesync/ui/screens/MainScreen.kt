@@ -1328,9 +1328,36 @@ fun MainScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                if (uiState.untrackedDetectedChats.isNotEmpty()) {
+                                if (filteredDetected.size > 1) {
+                                    TextButton(
+                                        onClick = {
+                                            var addedCount = 0
+                                            filteredDetected.forEach { title ->
+                                                if (onAddGroup(title, null, false, GroupFilterConfig.NONE, null, true, false, false)) {
+                                                    addedCount++
+                                                }
+                                            }
+                                            if (addedCount > 0) {
+                                                Toast.makeText(
+                                                    screenContext,
+                                                    "Added $addedCount chat(s)",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            activeOverlay = null
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 30.dp)
+                                    ) {
+                                        Text(
+                                            text = "Add all (${filteredDetected.size})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                } else if (uiState.untrackedDetectedChats.isNotEmpty()) {
                                     Text(
-                                        text = "Tap Add to customize & save",
+                                        text = "Tap Add for instant sync",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1385,17 +1412,33 @@ fun MainScreen(
                                                     modifier = Modifier
                                                         .clip(AppDesignTokens.PillShape)
                                                         .background(
-                                                            MaterialTheme.colorScheme.primaryContainer,
+                                                            MaterialTheme.colorScheme.primary,
                                                             AppDesignTokens.PillShape
                                                         )
-                                                        .clickable { openConfigureForChatTitle(suggestedTitle) }
-                                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                        .clickable {
+                                                            val added = onAddGroup(
+                                                                suggestedTitle,
+                                                                null,
+                                                                false,
+                                                                GroupFilterConfig.NONE,
+                                                                null,
+                                                                true,
+                                                                false,
+                                                                false
+                                                            )
+                                                            Toast.makeText(
+                                                                screenContext,
+                                                                if (added) "Tracking \"$suggestedTitle\"" else "\"$suggestedTitle\" already added",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
                                                 ) {
                                                     Text(
-                                                        text = "Add",
+                                                        text = "+ Add",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                        color = MaterialTheme.colorScheme.onPrimary
                                                     )
                                                 }
                                                 CompactCardIconAction(
@@ -1415,16 +1458,32 @@ fun MainScreen(
                                     }
                                 }
                             } else {
-                                AppInnerCard {
+                                AppInnerCard(verticalSpacing = 8.dp) {
                                     Text(
                                         text = if (addDraft.whatsappTitle.isNotBlank()) {
-                                            "No recently detected chat matches \"${addDraft.whatsappTitle.trim()}\". Tap the arrow button above to configure & add it manually."
+                                            "No detected chat matches \"${addDraft.whatsappTitle.trim()}\". Tap the arrow button above to add it manually."
                                         } else {
-                                            "No untracked WhatsApp chats detected yet. Open a WhatsApp chat or receive a notification to see it here, or type its exact name above."
+                                            "No chats detected yet. Open WhatsApp Web inside the app and scroll your chat list to discover all groups & contacts automatically."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    FilledTonalButton(
+                                        onClick = {
+                                            activeOverlay = null
+                                            onOpenWhatsAppWeb()
+                                        },
+                                        shape = AppDesignTokens.ButtonShape,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Language,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Open WhatsApp Web")
+                                    }
                                 }
                             }
                         }
@@ -1924,14 +1983,17 @@ fun MainScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.defaultMinSize(minHeight = AppDesignTokens.MinButtonHeight)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = "Open WhatsApp Web",
-                            modifier = Modifier.size(16.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(
+                                    if (uiState.isWhatsAppWebLinked) AppDesignTokens.SuccessDot else AppDesignTokens.WarningDot,
+                                    CircleShape
+                                )
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Web",
+                            text = if (uiState.isWhatsAppWebLinked) "WhatsApp" else "Link Web",
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1
                         )
