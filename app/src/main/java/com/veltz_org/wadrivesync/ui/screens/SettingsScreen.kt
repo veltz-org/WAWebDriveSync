@@ -2613,6 +2613,39 @@ private fun AppsScriptSubMenu(
                         ) {
                             Text("Connect Web Viewer", maxLines = 1)
                         }
+                        HorizontalDivider(color = AppDesignTokens.cardBorderColor().copy(alpha = 0.5f))
+                        Text(
+                            text = "First time? Tap below to copy the script and open Apps Script (1. Paste into Code.gs & Save · 2. Deploy → Web app → Anyone · 3. Paste the /exec link above). Updates flow automatically via Google Drive.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val script = DriveLinkerScript.loadCanonicalScript(context)
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText(DriveLinkerScript.FILE_NAME, script))
+                                Toast.makeText(
+                                    context,
+                                    "Copied v${DriveLinkerScript.CANONICAL_SCRIPT_VERSION} script — opening Apps Script",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(DriveLinkerScript.APPS_SCRIPT_START_URL))
+                                    )
+                                }
+                            },
+                            shape = AppDesignTokens.ButtonShape,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Copy Script & Open Apps Script", maxLines = 1)
+                        }
                     }
                 }
             }

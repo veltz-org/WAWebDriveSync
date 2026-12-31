@@ -371,7 +371,14 @@ class MainActivity : ComponentActivity() {
                                 ).also { webViewRef = it }
                             },
                             update = { view ->
-                                view.visibility = if (isWebScreenOpen) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                                if (isWebScreenOpen) {
+                                    view.visibility = android.view.View.VISIBLE
+                                    view.onResume()
+                                    view.requestLayout()
+                                    view.invalidate()
+                                } else {
+                                    view.visibility = android.view.View.INVISIBLE
+                                }
                             }
                         )
                     }
