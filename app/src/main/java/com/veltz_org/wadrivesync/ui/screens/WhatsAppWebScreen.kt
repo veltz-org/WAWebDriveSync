@@ -58,7 +58,19 @@ import org.json.JSONArray
 
 const val WHATSAPP_WEB_URL = "https://web.whatsapp.com/"
 const val WHATSAPP_DESKTOP_USER_AGENT =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
+
+val WHATSAPP_DESKTOP_HEADERS: Map<String, String> = mapOf(
+    "Sec-CH-UA-Mobile" to "?0",
+    "Sec-CH-UA-Platform" to "\"Windows\"",
+    "Accept-Language" to "en-US,en;q=0.9"
+)
+
+fun loadWhatsAppWeb(webView: WebView?) {
+    webView?.post {
+        webView.loadUrl(WHATSAPP_WEB_URL, WHATSAPP_DESKTOP_HEADERS)
+    }
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Suppress("DEPRECATION")
@@ -72,6 +84,10 @@ fun createPersistentWhatsAppWebView(
     onPageLoaded: (WebView) -> Unit = {}
 ): WebView {
     return WebView(context).apply {
+        layoutParams = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         settings.apply {
@@ -108,10 +124,21 @@ fun createPersistentWhatsAppWebView(
         webViewClient = object : WebViewClient() {
             private fun injectObserver(view: WebView?) {
                 if (view == null) return
-                view.post {
-                    view.scrollTo(0, 0)
-                    view.invalidate()
-                }
+                // Fit the desktop WhatsApp Web canvas to the phone width so the QR / phone-login card is centered and visible
+                val viewportFitJs = """
+                    (function(){
+                      try {
+                        var vp = document.querySelector('meta[name="viewport"]');
+                        if (!vp) {
+                          vp = document.createElement('meta');
+                          vp.name = 'viewport';
+                          (document.head || document.documentElement).appendChild(vp);
+                        }
+                        vp.setAttribute('content', 'width=1024, user-scalable=yes');
+                      } catch(e) {}
+                    })();
+                """.trimIndent()
+                view.evaluateJavascript(viewportFitJs, null)
                 if (observerJs.isNotBlank()) {
                     view.evaluateJavascript(observerJs) {
                         pushTrackedGroupsToWebView(view, getTrackedTitles())
@@ -123,7 +150,12 @@ fun createPersistentWhatsAppWebView(
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 val host = uri.host.orEmpty().lowercase()
-                if (host.contains("whatsapp.com") || host.contains("whatsapp.net") || host.contains("wa.me")) {
+                // Never let WhatsApp redirect our desktop WebView to the mobile marketing homepage
+                if (host == "www.whatsapp.com" || host == "whatsapp.com") {
+                    loadWhatsAppWeb(view)
+                    return true
+                }
+                if (host.contains("web.whatsapp.com") || host.contains("whatsapp.net") || host.contains("wa.me")) {
                     return false
                 }
                 return runCatching {
@@ -161,7 +193,7 @@ fun createPersistentWhatsAppWebView(
                 }
             }
         }
-        loadUrl(WHATSAPP_WEB_URL)
+        loadUrl(WHATSAPP_WEB_URL, WHATSAPP_DESKTOP_HEADERS)
     }
 }
 
@@ -201,7 +233,7 @@ fun logoutWhatsAppWeb(webView: WebView?) {
     WebStorage.getInstance().deleteAllData()
     webView?.post {
         webView.clearCache(true)
-        webView.loadUrl(WHATSAPP_WEB_URL)
+        webView.loadUrl(WHATSAPP_WEB_URL, WHATSAPP_DESKTOP_HEADERS)
     }
 }
 

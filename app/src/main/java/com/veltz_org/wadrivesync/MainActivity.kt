@@ -300,18 +300,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Persistent embedded WhatsApp Web engine — stays alive & logged in across all screens!
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .alpha(if (isWebScreenOpen) 1f else 0f)
-                            .navigationBarsPadding()
-                    ) {
-                        if (isWebScreenOpen) {
+                    if (isWebScreenOpen) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                                .navigationBarsPadding()
+                        ) {
                             WhatsAppWebChromeOverlay(
                                 isLinked = isWhatsAppWebLinked,
-                                statusLabel = whatsAppWebStatusLabel,
+                                statusLabel = if (webLoadProgress in 1..99) {
+                                    "Loading WhatsApp Web ($webLoadProgress%)…"
+                                } else {
+                                    whatsAppWebStatusLabel
+                                },
                                 activeChat = whatsAppWebActiveChat,
                                 isActiveChatTracked = isActiveChatTracked,
                                 loadProgress = webLoadProgress,
@@ -351,39 +353,39 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onReload = {
                                     webLoadError = null
-                                    webViewRef?.loadUrl(WHATSAPP_WEB_URL)
+                                    com.veltz_org.wadrivesync.ui.screens.loadWhatsAppWeb(webViewRef)
                                 },
                                 onBack = { viewModel.navigateBackFromWhatsAppWeb() }
                             )
-                        }
-                        AndroidView(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize(),
-                            factory = { ctx ->
-                                createPersistentWhatsAppWebView(
-                                    context = ctx,
-                                    bridge = viewModel.webBridge,
-                                    observerJs = observerJs,
-                                    getTrackedTitles = { latestTrackedRef.value },
-                                    onProgressChanged = { webLoadProgress = it },
-                                    onErrorChanged = { webLoadError = it }
-                                ).also { webViewRef = it }
-                            },
-                            update = { view ->
-                                if (isWebScreenOpen) {
+                            AndroidView(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize(),
+                                factory = { ctx ->
+                                    val existing = webViewRef
+                                    if (existing != null) {
+                                        (existing.parent as? android.view.ViewGroup)?.removeView(existing)
+                                        existing.visibility = android.view.View.VISIBLE
+                                        existing.onResume()
+                                        existing
+                                    } else {
+                                        createPersistentWhatsAppWebView(
+                                            context = ctx,
+                                            bridge = viewModel.webBridge,
+                                            observerJs = observerJs,
+                                            getTrackedTitles = { latestTrackedRef.value },
+                                            onProgressChanged = { webLoadProgress = it },
+                                            onErrorChanged = { webLoadError = it }
+                                        ).also { webViewRef = it }
+                                    }
+                                },
+                                update = { view ->
                                     view.visibility = android.view.View.VISIBLE
                                     view.onResume()
-                                    view.requestLayout()
-                                    view.invalidate()
-                                } else {
-                                    view.visibility = android.view.View.INVISIBLE
                                 }
-                            }
-                        )
-                    }
-
-                    if (!isWebScreenOpen) {
+                            )
+                        }
+                    } else {
                         Surface(
                             modifier = Modifier.fillMaxSize(),
                             color = MaterialTheme.colorScheme.background
@@ -601,7 +603,7 @@ class MainActivity : ComponentActivity() {
                                 ).show()
                             },
                             onReloadWhatsAppWeb = {
-                                webViewRef?.loadUrl(WHATSAPP_WEB_URL)
+                                com.veltz_org.wadrivesync.ui.screens.loadWhatsAppWeb(webViewRef)
                                 android.widget.Toast.makeText(
                                     context,
                                     "Reloading WhatsApp Web…",

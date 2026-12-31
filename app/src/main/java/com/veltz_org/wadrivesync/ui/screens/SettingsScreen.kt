@@ -2529,125 +2529,38 @@ private fun AppsScriptSubMenu(
                     )
                 }
 
-                if (isConnected) {
-                    AppInnerCard(
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        verticalSpacing = 10.dp
+                if (hasFolder) {
+                    FilledTonalButton(
+                        onClick = {
+                            onSyncRuntimeNow()
+                            Toast.makeText(
+                                context,
+                                "Saving auto-updating Web Viewer runtime to Drive folder…",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        shape = AppDesignTokens.ButtonShape,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = savedUrl,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = Icons.Default.CloudSync,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(savedUrl)))
-                                    }.onFailure {
-                                        Toast.makeText(context, "Could not open Web Viewer", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                shape = AppDesignTokens.ButtonShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Open Viewer", maxLines = 1)
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("WADriveSync Web Viewer", savedUrl))
-                                    Toast.makeText(context, "Viewer link copied", Toast.LENGTH_SHORT).show()
-                                },
-                                shape = AppDesignTokens.ButtonShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Copy Link", maxLines = 1)
-                            }
-                        }
-                    }
-                } else {
-                    val trimmedInput = webAppUrlInput.trim()
-                    val formatErr = if (trimmedInput.isEmpty()) null else DriveLinkerScript.validateWebAppUrlFormat(trimmedInput)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextField(
-                            value = webAppUrlInput,
-                            onValueChange = { webAppUrlInput = it },
-                            label = { Text("Web Viewer URL (…/exec)") },
-                            placeholder = { Text("https://script.google.com/macros/s/…/exec") },
-                            singleLine = true,
-                            isError = formatErr != null,
-                            supportingText = formatErr?.let { err -> { Text(err) } },
-                            shape = AppDesignTokens.InnerCardShape,
-                            colors = AppDesignTokens.flatTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(
-                            onClick = {
-                                if (trimmedInput.isNotBlank() && formatErr == null) {
-                                    onSaveWebAppUrl(trimmedInput)
-                                    onVerifyWebAppUrl(trimmedInput)
-                                    Toast.makeText(context, "Web Viewer connected", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            enabled = trimmedInput.isNotBlank() && formatErr == null,
-                            shape = AppDesignTokens.ButtonShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Connect Web Viewer", maxLines = 1)
-                        }
-                        HorizontalDivider(color = AppDesignTokens.cardBorderColor().copy(alpha = 0.5f))
-                        Text(
-                            text = "First time? Tap below to copy the script and open Apps Script (1. Paste into Code.gs & Save · 2. Deploy → Web app → Anyone · 3. Paste the /exec link above). Updates flow automatically via Google Drive.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FilledTonalButton(
-                            onClick = {
-                                val script = DriveLinkerScript.loadCanonicalScript(context)
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText(DriveLinkerScript.FILE_NAME, script))
-                                Toast.makeText(
-                                    context,
-                                    "Copied v${DriveLinkerScript.CANONICAL_SCRIPT_VERSION} script — opening Apps Script",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(DriveLinkerScript.APPS_SCRIPT_START_URL))
-                                    )
-                                }
-                            },
-                            shape = AppDesignTokens.ButtonShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy Script & Open Apps Script", maxLines = 1)
-                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save Auto-Update Runtime to Drive Folder", maxLines = 1)
                     }
                 }
+
+                AppsScriptSetupSection(
+                    wizardState = wizardState,
+                    webAppUrl = savedUrl,
+                    webAppUrlInput = webAppUrlInput,
+                    onWebAppUrlInputChange = { webAppUrlInput = it },
+                    onSaveWebAppUrl = onSaveWebAppUrl,
+                    onVerifyWebAppUrl = onVerifyWebAppUrl,
+                    showViewerLinkActions = true
+                )
             }
         }
     }
