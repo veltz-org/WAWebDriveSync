@@ -107,7 +107,19 @@ fun createPersistentWhatsAppWebView(
         }
         webViewClient = object : WebViewClient() {
             private fun injectObserver(view: WebView?) {
-                if (view != null && observerJs.isNotBlank()) {
+                if (view == null) return
+                // Center and fit the WhatsApp Web login screen on narrow phone viewports
+                val mobileFitCss = """
+                    (function(){
+                      if (document.getElementById('__wa_drive_mobile_fit')) return;
+                      var st = document.createElement('style');
+                      st.id = '__wa_drive_mobile_fit';
+                      st.textContent = 'html,body{max-width:100vw!important;overflow-x:auto!important;} .landing-wrapper{min-width:0!important;width:100%!important;padding:12px!important;} .landing-window{min-width:0!important;width:100%!important;max-width:100%!important;margin:0 auto!important;border-radius:16px!important;} .landing-main{padding:16px!important;flex-direction:column!important;align-items:center!important;gap:16px!important;}';
+                      (document.head || document.documentElement).appendChild(st);
+                    })();
+                """.trimIndent()
+                view.evaluateJavascript(mobileFitCss, null)
+                if (observerJs.isNotBlank()) {
                     view.evaluateJavascript(observerJs) {
                         pushTrackedGroupsToWebView(view, getTrackedTitles())
                         onPageLoaded(view)

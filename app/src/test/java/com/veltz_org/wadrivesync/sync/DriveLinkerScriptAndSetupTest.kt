@@ -275,7 +275,7 @@ class DriveLinkerScriptAndSetupTest {
     @Test
     fun autoUpdateEndpointsSplitSetupTabsAndPrivacyXssProtectionsAreEnforced() {
         val script = DriveLinkerScript.SCRIPT_CONTENT
-        assertEquals("2.0.1", BuildConfig.VERSION_NAME)
+        assertEquals("2.0.2", BuildConfig.VERSION_NAME)
         assertEquals("1.0.169", DriveLinkerScript.CANONICAL_SCRIPT_VERSION)
         assertEquals("1.0.139", DriveLinkerScript.MIN_COMPAT_SCRIPT_VERSION)
         assertEquals(2, DriveLinkerScript.SCRIPT_PROTOCOL_VERSION)
