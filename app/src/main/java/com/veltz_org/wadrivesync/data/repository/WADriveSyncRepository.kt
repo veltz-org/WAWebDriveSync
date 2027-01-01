@@ -6345,7 +6345,7 @@ class WADriveSyncRepository private constructor(context: Context) {
                                     currentGroupName = currentGroup,
                                     completedSteps = completedSteps,
                                     totalSteps = totalSteps,
-                                    overallFractionOverride = current.overallFractionOverride
+                                    overallFractionOverride = null
                                 )
                             }
                         },
@@ -6599,7 +6599,7 @@ class WADriveSyncRepository private constructor(context: Context) {
                                     currentGroupName = currentGroup,
                                     completedSteps = completedSteps,
                                     totalSteps = totalSteps,
-                                    overallFractionOverride = current.overallFractionOverride
+                                    overallFractionOverride = null
                                 )
                             }
                         },
@@ -6943,7 +6943,9 @@ class WADriveSyncRepository private constructor(context: Context) {
                         if (hasPendingDocsForTargets) {
                             runCatching { reconcilePendingDocumentsLocked(targetGroupsFilter = effectiveTargetGroups) }
                         }
-                        if (doFullSync || hasUnattachedMediaForTargets) {
+                        if ((doFullSync || hasUnattachedMediaForTargets) &&
+                            com.veltz_org.wadrivesync.util.PermissionHelper.isStorageAccessGranted(appContext)
+                        ) {
                             runCatching {
                                 reconcileRecentMediaLocked(
                                     includeAllUnlinkedMessages = false,
@@ -6952,6 +6954,12 @@ class WADriveSyncRepository private constructor(context: Context) {
                             }
                         }
                         if (doFullSync) {
+                            _syncProgress.update { current ->
+                                current.copy(
+                                    stepLabel = "Preparing ${effectiveTargetGroups.size} group(s)...",
+                                    overallFractionOverride = 0.12f
+                                )
+                            }
                             val allGroups = _trackedGroups.value
                             val ok = runCatching {
                                 htmlWriter.writeGroupsAndIndexHtml(
@@ -6998,7 +7006,8 @@ class WADriveSyncRepository private constructor(context: Context) {
                     _syncProgress.update { current ->
                         current.copy(
                             stepLabel = if (effectiveTargetGroups.isEmpty()) "Updating archive index..." else "Syncing ${effectiveTargetGroups.size} changed group(s)...",
-                            totalSteps = (effectiveTargetGroups.size + 1).coerceAtLeast(1)
+                            totalSteps = (effectiveTargetGroups.size + 1).coerceAtLeast(1),
+                            overallFractionOverride = null
                         )
                     }
                 }
@@ -7029,7 +7038,7 @@ class WADriveSyncRepository private constructor(context: Context) {
                                 currentGroupName = currentGroup,
                                 completedSteps = completedSteps,
                                 totalSteps = totalSteps,
-                                overallFractionOverride = current.overallFractionOverride
+                                overallFractionOverride = null
                             )
                         }
                     },

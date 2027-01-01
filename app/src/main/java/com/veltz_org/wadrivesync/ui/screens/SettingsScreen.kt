@@ -481,7 +481,7 @@ fun SettingsScreen(
                 innerPadding = innerPadding,
                 permissions = permissions,
                 selectedFolderName = selectedFolderName,
-                isListenerConnected = isListenerConnected,
+                isListenerConnected = isWhatsAppWebLinked,
                 driveSyncMode = driveSyncMode,
                 queuedSyncCount = queuedSyncCount,
                 trackedGroups = trackedGroups,
