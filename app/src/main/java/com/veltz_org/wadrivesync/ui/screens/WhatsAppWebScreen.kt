@@ -24,10 +24,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -44,6 +46,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -247,15 +253,19 @@ fun WhatsAppWebChromeOverlay(
     statusLabel: String,
     activeChat: String?,
     isActiveChatTracked: Boolean,
+    discoveredChats: List<String> = emptyList(),
+    trackedGroupTitles: List<String> = emptyList(),
     loadProgress: Int,
     loadError: String?,
     desktopFit: Boolean,
     onTrackActiveChat: () -> Unit,
+    onTrackChat: (String) -> Unit = {},
     onToggleDesktopFit: () -> Unit,
     onScanTrackedNow: () -> Unit,
     onReload: () -> Unit,
     onBack: () -> Unit
 ) {
+    var showChatPicker by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -267,6 +277,15 @@ fun WhatsAppWebChromeOverlay(
             subtitle = statusLabel,
             onBack = onBack,
             actions = {
+                if (isLinked && discoveredChats.isNotEmpty()) {
+                    TextButton(onClick = { showChatPicker = !showChatPicker }) {
+                        Text(
+                            text = if (showChatPicker) "Hide" else "Chats (${discoveredChats.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 if (isLinked) {
                     IconButton(onClick = onScanTrackedNow) {
                         Icon(
@@ -312,6 +331,71 @@ fun WhatsAppWebChromeOverlay(
                 )
                 TextButton(onClick = onReload) {
                     Text("Retry")
+                }
+            }
+        }
+        AnimatedVisibility(visible = isLinked && showChatPicker && discoveredChats.isNotEmpty()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(discoveredChats.size) { idx ->
+                    val chatTitle = discoveredChats[idx]
+                    val alreadyTracked = com.veltz_org.wadrivesync.service.NotificationParser.matchTrackedGroup(
+                        chatTitle,
+                        trackedGroupTitles
+                    ) != null
+                    val (okBg, okFg) = AppDesignTokens.successColors()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = chatTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = { onTrackChat(chatTitle) },
+                            enabled = !alreadyTracked,
+                            shape = AppDesignTokens.PillShape,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            colors = if (alreadyTracked) {
+                                ButtonDefaults.filledTonalButtonColors(
+                                    disabledContainerColor = okBg,
+                                    disabledContentColor = okFg
+                                )
+                            } else {
+                                ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (alreadyTracked) Icons.Default.Check else Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (alreadyTracked) "Tracking" else "Track",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }

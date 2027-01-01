@@ -1862,7 +1862,8 @@ data class CapturedMessage(
     val isDeleted: Boolean = false,
     val deletedAt: Long? = null,
     val occurrenceOrdinal: Int = 1,
-    val mentions: List<String> = emptyList()
+    val mentions: List<String> = emptyList(),
+    val waMessageId: String? = null
 )
 
 @Immutable
@@ -2155,7 +2156,8 @@ data class TrackedGroupConfig(
     val customAccentHex: String? = null,
     val resolvedAvatarHex: String? = null,
     val mentionAlertEnabled: Boolean = false,
-    val initialHistoryScannedAtMs: Long = 0L
+    val initialHistoryScannedAtMs: Long = 0L,
+    val chatJid: String? = null
 )
 
 @Immutable

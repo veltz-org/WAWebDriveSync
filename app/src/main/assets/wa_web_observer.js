@@ -20,7 +20,9 @@
   var scrollTimer = null;
   var paneScrollBound = null;
   var imageSentIds = new Set();
+  var isOffscreen = false;
   var MAX_IMAGE_BYTES = 1500000;
+  var MAX_CACHE_ENTRIES = 1500;
 
   function normKey(s) {
     return String(s || '')
@@ -44,6 +46,17 @@
   ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(function (evName) {
     document.addEventListener(evName, noteInteraction, { passive: true, capture: true });
   });
+
+  function parseDataId(dataId) {
+    // Format: "false_120363012345678901@g.us_3EB0ABCD1234" or "true_972501234567@c.us_3EB0..."
+    var m = String(dataId || '').match(/^(true|false)_([^_]+@(?:g\.us|c\.us|lid|broadcast))_(.+)$/i);
+    if (!m) return { fromMe: String(dataId || '').indexOf('true_') === 0, chatJid: '', waMessageId: String(dataId || '') };
+    return {
+      fromMe: m[1].toLowerCase() === 'true',
+      chatJid: m[2],
+      waMessageId: m[3]
+    };
+  }
 
   function isLoggedIn() {
     return Boolean(document.querySelector('#pane-side'));
@@ -98,7 +111,7 @@
     paneScrollBound = side;
     side.addEventListener('scroll', function () {
       if (scrollTimer) clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(tick, 350);
+      scrollTimer = setTimeout(tick, 450);
     }, { passive: true });
   }
 
@@ -146,12 +159,13 @@
     }
   }
 
-  function maybeAutoVisitTracked(forceScan) {
+  function maybeAutoVisitTracked(forceCycle) {
     var side = document.querySelector('#pane-side');
-    if (!side || !trackedNormalized.length) return;
+    if (!side || !trackedNormalized.length) return false;
     var now = Date.now();
-    if (!forceScan && now - lastUserInteractionMs < 10000) return;
-    if (now - lastAutoVisitMs < 2000) return;
+    // Never interrupt active user taps when visible on screen
+    if (!isOffscreen && !forceCycle && now - lastUserInteractionMs < 12000) return false;
+    if (now - lastAutoVisitMs < 2500) return false;
 
     var rows = side.querySelectorAll('[data-testid="cell-frame-container"], [role="listitem"], [role="row"]');
     var candidates = [];
@@ -165,23 +179,33 @@
       if (!key || seen.has(key) || !isTrackedName(name)) continue;
       seen.add(key);
       var unread = parseUnreadCount(row);
-      if (unread > 0 || forceScan) {
-        candidates.push({ row: row, name: name, unread: unread });
-      }
+      candidates.push({ row: row, name: name, unread: unread });
     }
-    if (!candidates.length) return;
+    if (!candidates.length) return false;
 
-    var picked = null;
-    if (forceScan) {
+    // Prioritize unread tracked chats; when off-screen or force-cycling, round-robin ALL tracked chats to catch self-sent & backfill messages
+    var picked = candidates.find(function (c) { return c.unread > 0; }) || null;
+    if (!picked && (isOffscreen || forceCycle)) {
       picked = candidates[autoVisitCursor % candidates.length];
       autoVisitCursor++;
-    } else {
-      picked = candidates.find(function (c) { return c.unread > 0; }) || null;
     }
     if (picked) {
       lastAutoVisitMs = now;
+      bridge({ type: 'sync_state', syncing: true, currentGroup: picked.name, lastSyncMs: now });
       clickChatRow(picked.row);
+      setTimeout(function () {
+        var active = getActiveChatName();
+        if (active) {
+          var msgs = scanActiveMessages(active);
+          if (msgs.length) {
+            bridge({ type: 'messages', chatName: active, chatJid: msgs[0].chatJid || '', messages: msgs });
+          }
+        }
+        bridge({ type: 'sync_state', syncing: false, currentGroup: picked.name, lastSyncMs: Date.now() });
+      }, 1100);
+      return true;
     }
+    return false;
   }
 
   function parsePrePlainTextMs(raw) {
@@ -335,7 +359,7 @@
           var dataUrl = String(reader.result || '');
           if (!dataUrl || dataUrl.indexOf('data:image/') !== 0) return;
           var copy = Object.assign({}, baseMsg, { imageDataUrl: dataUrl });
-          bridge({ type: 'messages', chatName: chatName, messages: [copy] });
+          bridge({ type: 'messages', chatName: chatName, chatJid: baseMsg.chatJid || '', messages: [copy] });
         };
         reader.readAsDataURL(blob);
       })
@@ -353,6 +377,7 @@
       var dataId = String(el.getAttribute('data-id') || '').trim();
       if (!dataId) continue;
 
+      var parsedId = parseDataId(dataId);
       var copyable = el.querySelector('.copyable-text[data-pre-plain-text]');
       var prePlainText = copyable ? String(copyable.getAttribute('data-pre-plain-text') || '').trim() : '';
       var textEl = el.querySelector('.selectable-text span, span.selectable-text');
@@ -388,16 +413,18 @@
         }
       }
 
-      var fromMe = dataId.indexOf('true_') === 0 || Boolean(el.closest('.message-out'));
+      var fromMe = parsedId.fromMe || Boolean(el.closest('.message-out'));
       var fallbackSender = (!fromMe && !prePlainText) ? extractFallbackSender(el) : '';
       var fp = [text, isDeleted ? '1' : '0', isEdited ? '1' : '0', reactions, pollLines.join('|'), docName, locationText, contactText, audioLabel, mediaKind].join('~');
       var prevFp = sentFingerprints.get(dataId);
       var msgObj = {
         id: dataId,
+        waMessageId: parsedId.waMessageId || dataId,
+        chatJid: parsedId.chatJid || '',
         chatName: chatName,
         prePlainText: prePlainText,
         senderName: fallbackSender,
-        timestampMs: parsePrePlainTextMs(prePlainText) || Date.now(),
+        timestampMs: parsePrePlainTextMs(prePlainText) || (Date.now() + i),
         fromMe: fromMe,
         text: isDeleted ? '' : text,
         isDeleted: isDeleted,
@@ -422,6 +449,8 @@
         tryFetchBlobImage(el, dataId, chatName, msgObj);
       }
     }
+    // Preserve exact chronological order
+    batch.sort(function (a, b) { return (a.timestampMs || 0) - (b.timestampMs || 0); });
     return batch;
   }
 
@@ -445,7 +474,8 @@
     if (active) {
       var msgs = scanActiveMessages(active);
       if (msgs.length) {
-        bridge({ type: 'messages', chatName: active, messages: msgs });
+        bridge({ type: 'messages', chatName: active, chatJid: msgs[0].chatJid || '', messages: msgs });
+        bridge({ type: 'sync_state', syncing: false, currentGroup: active, lastSyncMs: Date.now() });
       }
     }
 
@@ -454,10 +484,37 @@
 
   function schedule() {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(tick, 400);
+    timer = setTimeout(tick, isOffscreen ? 1200 : 700);
   }
 
   window.__waDriveTick = tick;
+
+  window.__waDriveBackgroundTick = function (offscreen) {
+    isOffscreen = Boolean(offscreen);
+    if (document.documentElement) {
+      document.documentElement.classList.toggle('__wa_offscreen', isOffscreen);
+    }
+    tick();
+  };
+
+  window.__waDriveSetOffscreen = function (offscreen) {
+    isOffscreen = Boolean(offscreen);
+    if (document.documentElement) {
+      document.documentElement.classList.toggle('__wa_offscreen', isOffscreen);
+    }
+  };
+
+  window.__waDrivePruneMemory = function () {
+    if (sentFingerprints.size > MAX_CACHE_ENTRIES) {
+      var keys = Array.from(sentFingerprints.keys());
+      for (var i = 0; i < keys.length - 800; i++) {
+        sentFingerprints.delete(keys[i]);
+      }
+    }
+    if (imageSentIds.size > MAX_CACHE_ENTRIES) {
+      imageSentIds.clear();
+    }
+  };
 
   window.__waDriveSetTracked = function (titlesJson) {
     try {
@@ -473,7 +530,7 @@
   window.__waDriveScanTrackedNow = function () {
     lastChatsSig = '';
     maybeAutoVisitTracked(true);
-    setTimeout(tick, 800);
+    setTimeout(tick, 900);
   };
 
   var observer = new MutationObserver(schedule);
@@ -481,6 +538,5 @@
     childList: true,
     subtree: true
   });
-  setInterval(tick, 2200);
   tick();
 })();

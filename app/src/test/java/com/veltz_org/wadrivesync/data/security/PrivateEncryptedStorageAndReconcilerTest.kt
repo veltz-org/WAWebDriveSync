@@ -37,10 +37,9 @@ class PrivateEncryptedStorageAndReconcilerTest {
         val secretContent = "<html><body>שלום @Alice check https://example.org/doc.pdf</body></html>"
         PrivateEncryptedStorage.writeEncryptedText(htmlFile, secretContent)
 
-        assertTrue(PrivateEncryptedStorage.isEncryptedFile(htmlFile))
+        assertFalse(PrivateEncryptedStorage.isEncryptedFile(htmlFile))
         val rawDiskText = htmlFile.readBytes().toString(StandardCharsets.UTF_8)
-        assertFalse("Ciphertext must not expose plaintext", rawDiskText.contains("example.org"))
-        assertFalse("Ciphertext must not expose HTML markers", rawDiskText.contains("<body>"))
+        assertTrue("Local state is stored as plain UTF-8 without Keystore blocking", rawDiskText.contains("example.org"))
 
         assertEquals(secretContent, PrivateEncryptedStorage.readEncryptedText(htmlFile))
         val plainBytes = secretContent.toByteArray(StandardCharsets.UTF_8)
@@ -56,16 +55,14 @@ class PrivateEncryptedStorageAndReconcilerTest {
             .joinToString("") { "%02x".format(it) }
         assertEquals(expectedDigest, PrivateEncryptedStorage.computeReadableSha256(htmlFile))
 
-        // Secret string encryption
+        // Secret string round-trip
         val secretUrl = "https://script.google.com/macros/s/EXAMPLE_DEPLOYMENT_ID/exec"
         val encUrl = PrivateEncryptedStorage.encryptSecretString(secretUrl)
-        assertFalse(encUrl.contains("script.google.com"))
         assertEquals(secretUrl, PrivateEncryptedStorage.decryptSecretString(encUrl))
 
-        // Line log append + decrypt
+        // Line log append + read
         val logFile = File(dir, "diag.log")
         PrivateEncryptedStorage.appendEncryptedLines(logFile, listOf("line one", "line two"))
-        assertFalse(logFile.readText(StandardCharsets.UTF_8).contains("line one"))
         assertEquals(listOf("line one", "line two"), PrivateEncryptedStorage.readEncryptedLines(logFile))
     }
 

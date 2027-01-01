@@ -193,43 +193,46 @@ fun AppsScriptSetupSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Live Health & Capability Pills (shown when verified)
-        if (verificationResult != null) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+        // Simple 1-tap setup button (copies script & opens script.google.com immediately)
+        if (savedUrl.isBlank()) {
+            Button(
+                onClick = {
+                    val canonicalScript = runCatching {
+                        DriveLinkerScript.loadCanonicalScript(context)
+                    }.getOrDefault("")
+                    if (canonicalScript.isNotBlank()) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText(DriveLinkerScript.FILE_NAME, canonicalScript)
+                        )
+                        scriptCopied = true
+                        Toast.makeText(
+                            context,
+                            "Script copied — paste into Code.gs, Deploy as Web App, and copy the /exec URL",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(detectedEditorUrl))
+                        )
+                    }.onFailure {
+                        Toast.makeText(context, "Could not open Apps Script editor", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                shape = AppDesignTokens.ButtonShape,
+                contentPadding = AppDesignTokens.ButtonContentPadding,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = AppDesignTokens.MinButtonHeight)
             ) {
-                val verText = verificationResult.deployedVersion?.let { "Deployed v$it" } ?: "Script"
-                AppStatusPill(
-                    text = verText,
-                    containerColor = if (verificationResult.isSuccess) okBg else warnBg,
-                    contentColor = if (verificationResult.isSuccess) okFg else warnFg
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
                 )
-                if (verificationResult.isSuccess) {
-                    AppStatusPill(
-                        text = "Auto-Updates Saved in Drive",
-                        containerColor = okBg,
-                        contentColor = okFg
-                    )
-                }
-                AppStatusPill(
-                    text = if (verificationResult.fastApiEnabled) "Drive API v3" else "DriveApp Mode",
-                    containerColor = if (verificationResult.fastApiEnabled) okBg else warnBg,
-                    contentColor = if (verificationResult.fastApiEnabled) okFg else warnFg
-                )
-                AppStatusPill(
-                    text = if (verificationResult.triggerInstalled) "1-Min Trigger On" else "No Trigger",
-                    containerColor = if (verificationResult.triggerInstalled) okBg else MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = if (verificationResult.triggerInstalled) okFg else MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                if (!verificationResult.rootFolderName.isNullOrBlank()) {
-                    AppStatusPill(
-                        text = "${verificationResult.groupCount} Group(s)",
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("1-Tap Setup: Copy Script & Open Editor", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 

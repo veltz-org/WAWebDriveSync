@@ -226,7 +226,7 @@ object FullBackupManager {
                     put("customArchiveTitle", safeArchiveTitle)
                 }
                 put("webAppUrl", payload.webAppUrl)
-                put("githubToken", payload.githubToken)
+                put("githubToken", "")
                 put("isSetupCompleted", payload.isSetupCompleted)
                 if (!payload.selectedFolderName.isNullOrBlank()) {
                     put("selectedFolderName", payload.selectedFolderName)
@@ -266,6 +266,9 @@ object FullBackupManager {
                 put("obfuscateFolderName", cfg.obfuscateFolderName)
                 put("mentionAlertEnabled", cfg.mentionAlertEnabled)
                 put("initialHistoryScannedAtMs", cfg.initialHistoryScannedAtMs)
+                if (!cfg.chatJid.isNullOrBlank()) {
+                    put("chatJid", cfg.chatJid)
+                }
                 if (cfg.filters.hasActiveFilters) {
                     put("filters", serializeGroupFiltersJson(cfg.filters))
                 }
@@ -316,6 +319,7 @@ object FullBackupManager {
                     if (msg.isDeleted) put("isDeleted", true)
                     if (msg.deletedAt != null && msg.deletedAt > 0L) put("deletedAt", msg.deletedAt)
                     if (msg.occurrenceOrdinal > 1) put("occurrenceOrdinal", msg.occurrenceOrdinal)
+                    if (!msg.waMessageId.isNullOrBlank()) put("waMessageId", msg.waMessageId)
                     if (msg.mentions.isNotEmpty()) {
                         val mentionArr = JSONArray()
                         msg.mentions.forEach { mentionArr.put(it) }
@@ -461,7 +465,8 @@ object FullBackupManager {
                         filters = parseGroupFiltersJson(obj.optJSONObject("filters")),
                         customAccentHex = AppearanceConfig.normalizeCustomAccentHex(obj.optString("customAccentHex", "")),
                         mentionAlertEnabled = obj.optBoolean("mentionAlertEnabled", false),
-                        initialHistoryScannedAtMs = obj.optLong("initialHistoryScannedAtMs", 0L).coerceAtLeast(0L)
+                        initialHistoryScannedAtMs = obj.optLong("initialHistoryScannedAtMs", 0L).coerceAtLeast(0L),
+                        chatJid = obj.optString("chatJid", "").trim().takeIf { it.isNotBlank() }
                     )
                 )
             }
@@ -529,7 +534,8 @@ object FullBackupManager {
                             isDeleted = item.optBoolean("isDeleted", false),
                             deletedAt = deletedAt,
                             occurrenceOrdinal = item.optInt("occurrenceOrdinal", 1).coerceAtLeast(1),
-                            mentions = mentionsList.distinct()
+                            mentions = mentionsList.distinct(),
+                            waMessageId = item.optString("waMessageId", "").trim().takeIf { it.isNotBlank() }
                         )
                     )
                 }

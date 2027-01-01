@@ -111,7 +111,9 @@ data class ExtractedMessageCandidate(
     val expectedAlbumCount: Int = 1,
     val pictureFingerprint: String? = null,
     val mentions: List<String> = emptyList(),
-    val isChatListPreview: Boolean = false
+    val isChatListPreview: Boolean = false,
+    val waMessageId: String? = null,
+    val chatJid: String? = null
 )
 
 data class ParsedReactionNotification(
@@ -6155,7 +6157,11 @@ object MessageDeduplicator {
         for (candidate in candidates) {
             if (candidate.isDeleted) {
                 val eventKey = buildDeleteEventKey(candidate)
-                val existingTargetIdx = findDeletedTargetRowIndex(updatedExisting, candidate, zoneId)
+                val candWaId = candidate.waMessageId?.trim()?.takeIf { it.isNotBlank() }
+                val existingTargetIdx = (if (candWaId != null) {
+                    updatedExisting.indexOfFirst { it.waMessageId == candWaId }
+                } else -1).takeIf { it >= 0 }
+                    ?: findDeletedTargetRowIndex(updatedExisting, candidate, zoneId)
                 if (existingTargetIdx >= 0) {
                     val existing = updatedExisting[existingTargetIdx]
                     deleteEventTargetIdsByKey[eventKey] = existing.id
@@ -6178,7 +6184,10 @@ object MessageDeduplicator {
                     continue
                 }
 
-                val newTargetIdx = findDeletedTargetRowIndex(newlyInserted, candidate, zoneId)
+                val newTargetIdx = (if (candWaId != null) {
+                    newlyInserted.indexOfFirst { it.waMessageId == candWaId }
+                } else -1).takeIf { it >= 0 }
+                    ?: findDeletedTargetRowIndex(newlyInserted, candidate, zoneId)
                 if (newTargetIdx >= 0) {
                     val pending = newlyInserted[newTargetIdx]
                     deleteEventTargetIdsByKey[eventKey] = pending.id
@@ -6528,7 +6537,8 @@ object MessageDeduplicator {
                 isDeleted = candidate.isDeleted,
                 deletedAt = if (candidate.isDeleted) nowMs else null,
                 occurrenceOrdinal = candidate.occurrenceIndex.coerceAtLeast(1),
-                mentions = candidate.mentions
+                mentions = candidate.mentions,
+                waMessageId = candidate.waMessageId?.trim()?.takeIf { it.isNotBlank() }
             )
             matchedCandidatesByMsgId.getOrPut(finalId) { mutableListOf() }.add(candidate)
             if (candidate.isDeleted) {

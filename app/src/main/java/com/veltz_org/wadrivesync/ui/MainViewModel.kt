@@ -238,7 +238,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return groups.mapIndexed { index, groupName ->
             val cfg = configsMap[groupName]
             val groupFilters = cfg?.filters ?: GroupFilterConfig.NONE
-            val rawList = messagesMap[groupName].orEmpty()
+            val rawList = messagesMap[groupName] ?: run {
+                val candidateKeys = listOfNotNull(
+                    groupName,
+                    cfg?.displayName?.takeIf { it.isNotBlank() },
+                    cfg?.folderName?.takeIf { it.isNotBlank() }
+                ).map { NotificationParser.normalizeGroupKey(it) }.toSet()
+                messagesMap.entries.firstOrNull { (k, _) ->
+                    NotificationParser.normalizeGroupKey(k) in candidateKeys
+                }?.value.orEmpty()
+            }
             val cached = groupMsgStatsCache[groupName]
             val stats = if (cached != null &&
                 cached.sourceListRef === rawList &&

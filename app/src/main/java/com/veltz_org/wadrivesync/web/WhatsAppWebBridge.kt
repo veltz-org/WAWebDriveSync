@@ -22,25 +22,38 @@ class WhatsAppWebBridge(
     @JavascriptInterface
     fun onPayload(rawJson: String) {
         scope.launch {
-            val event = WhatsAppWebParser.parsePayload(rawJson) ?: return@launch
-            when (event) {
-                is WebBridgeEvent.Status -> {
-                    repository.updateWhatsAppWebStatus(event.loggedIn, event.activeChat)
-                }
-
-                is WebBridgeEvent.DiscoveredChats -> {
-                    event.chats.forEach { chat ->
-                        repository.setLastSeenWhatsAppTitle(chat.name)
+            runCatching {
+                val event = WhatsAppWebParser.parsePayload(rawJson) ?: return@launch
+                when (event) {
+                    is WebBridgeEvent.Status -> {
+                        repository.updateWhatsAppWebStatus(event.loggedIn, event.activeChat)
                     }
-                }
 
-                is WebBridgeEvent.CapturedBatch -> {
-                    val bitmap = decodeDataUrlBitmap(event.imageDataUrl)
-                    repository.recordExtractedMessages(
-                        candidates = event.candidates,
-                        pictureBitmap = bitmap,
-                        sourceLabel = "Web"
-                    )
+                    is WebBridgeEvent.SyncState -> {
+                        repository.updateWhatsAppWebSyncState(
+                            syncing = event.syncing,
+                            currentGroup = event.currentGroup,
+                            lastSyncMs = event.lastSyncMs
+                        )
+                    }
+
+                    is WebBridgeEvent.DiscoveredChats -> {
+                        event.chats.forEach { chat ->
+                            repository.setLastSeenWhatsAppTitle(chat.name)
+                        }
+                    }
+
+                    is WebBridgeEvent.CapturedBatch -> {
+                        if (!event.chatJid.isNullOrBlank()) {
+                            repository.bindGroupChatJid(event.chatName, event.chatJid)
+                        }
+                        val bitmap = decodeDataUrlBitmap(event.imageDataUrl)
+                        repository.recordExtractedMessages(
+                            candidates = event.candidates,
+                            pictureBitmap = bitmap,
+                            sourceLabel = "Web"
+                        )
+                    }
                 }
             }
         }

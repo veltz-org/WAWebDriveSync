@@ -213,4 +213,71 @@ class WhatsAppWebParserTest {
         assertEquals("🎥 GIF", batch.candidates[4].messageText)
         assertEquals("Sticker", batch.candidates[5].messageText)
     }
+
+    @Test
+    fun parsePayloadHandlesSyncStateAndChatJidAndWaMessageId() {
+        val syncEvt = WhatsAppWebParser.parsePayload(
+            """{"type":"sync_state","syncing":true,"currentGroup":"CS Study","lastSyncMs":1765000000000}""",
+            zoneId = zone
+        )
+        assertTrue(syncEvt is WebBridgeEvent.SyncState)
+        val state = syncEvt as WebBridgeEvent.SyncState
+        assertTrue(state.syncing)
+        assertEquals("CS Study", state.currentGroup)
+        assertEquals(1765000000000L, state.lastSyncMs)
+
+        val msgJson = """
+            {
+              "type": "messages",
+              "chatName": "CS Study",
+              "chatJid": "120363012345678901@g.us",
+              "messages": [
+                {
+                  "id": "false_120363012345678901@g.us_3EB0ABC123",
+                  "prePlainText": "[10:00, 30/12/2026] Dana: ",
+                  "fromMe": false,
+                  "text": "Original important note"
+                }
+              ]
+            }
+        """.trimIndent()
+        val batch = WhatsAppWebParser.parsePayload(msgJson, zoneId = zone) as WebBridgeEvent.CapturedBatch
+        assertEquals("120363012345678901@g.us", batch.chatJid)
+        assertEquals(1, batch.candidates.size)
+        assertEquals("false_120363012345678901@g.us_3EB0ABC123", batch.candidates[0].waMessageId)
+        assertEquals("120363012345678901@g.us", batch.candidates[0].chatJid)
+    }
+
+    @Test
+    fun deletedCandidateMatchedByWaMessageIdPreservesOriginalText() {
+        val original = com.veltz_org.wadrivesync.data.model.CapturedMessage(
+            id = "m_orig_1",
+            groupName = "CS Study",
+            senderName = "Dana",
+            messageText = "Secret exam hint",
+            timestamp = 1765000000000L,
+            sourcePackage = "com.whatsapp.web",
+            waMessageId = "false_120363012345678901@g.us_3EB0ABC123"
+        )
+        val deleteCandidate = com.veltz_org.wadrivesync.service.ExtractedMessageCandidate(
+            groupName = "CS Study",
+            senderName = "Dana",
+            messageText = "This message was deleted",
+            timestamp = 1765000060000L,
+            sourcePackage = "com.whatsapp.web",
+            hasExactMessageTimestamp = true,
+            isDeleted = true,
+            waMessageId = "false_120363012345678901@g.us_3EB0ABC123"
+        )
+        val result = com.veltz_org.wadrivesync.service.MessageDeduplicator.mergeCandidatesWithExisting(
+            existingMessages = listOf(original),
+            candidates = listOf(deleteCandidate),
+            nowMs = 1765000120000L,
+            zoneId = zone
+        )
+        assertEquals(1, result.mergedExisting.size)
+        assertTrue(result.newlyInserted.isEmpty())
+        assertTrue(result.mergedExisting[0].isDeleted)
+        assertEquals("Secret exam hint", result.mergedExisting[0].messageText)
+    }
 }

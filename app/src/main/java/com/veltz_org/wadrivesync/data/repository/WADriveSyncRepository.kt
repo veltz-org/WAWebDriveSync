@@ -391,6 +391,72 @@ class WADriveSyncRepository private constructor(context: Context) {
         }
     }
 
+    fun updateWhatsAppWebSyncState(syncing: Boolean, currentGroup: String?, lastSyncMs: Long) {
+        if (!_isWhatsAppWebLinked.value) {
+            _isWhatsAppWebLinked.value = true
+        }
+        val cleanGroup = currentGroup?.trim()?.takeIf { it.isNotEmpty() }
+        val timeText = java.time.Instant.ofEpochMilli(lastSyncMs)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US))
+        _whatsAppWebStatusLabel.value = when {
+            syncing && cleanGroup != null -> "Syncing $cleanGroup…"
+            syncing -> "Syncing tracked chats…"
+            cleanGroup != null -> "Synced $cleanGroup · $timeText"
+            else -> "Connected · $timeText"
+        }
+    }
+
+    /**
+     * Binds an immutable WhatsApp Chat JID (`@g.us` / `@c.us`) to a tracked group.
+     * If a previously bound group was renamed on WhatsApp, updates `whatsappTitle` in place
+     * while preserving its Drive `folderName` so sync never breaks or duplicates folders.
+     */
+    fun bindGroupChatJid(observedTitle: String, chatJid: String) {
+        val cleanTitle = NotificationParser.cleanTitle(observedTitle)
+        val cleanJid = chatJid.trim()
+        if (cleanTitle.isBlank() || cleanJid.isBlank()) return
+        scope.launch {
+            writeMutex.withLock {
+                ensureInitialStateLoadedLocked()
+                val configs = _groupConfigs.value.toMutableMap()
+                val byJidEntry = configs.entries.firstOrNull { it.value.chatJid.equals(cleanJid, ignoreCase = true) }
+                if (byJidEntry != null) {
+                    val existingCfg = byJidEntry.value
+                    if (!existingCfg.whatsappTitle.equals(cleanTitle, ignoreCase = true)) {
+                        val oldTitle = existingCfg.whatsappTitle
+                        val renamedCfg = existingCfg.copy(
+                            whatsappTitle = cleanTitle,
+                            displayName = if (existingCfg.displayName == oldTitle) cleanTitle else existingCfg.displayName
+                        )
+                        configs.remove(oldTitle)
+                        configs[cleanTitle] = renamedCfg
+                        val updatedGroups = _trackedGroups.value.map { if (it == oldTitle) cleanTitle else it }
+                        val msgs = _messagesByGroup.value.toMutableMap()
+                        val oldMsgs = msgs.remove(oldTitle)
+                        if (oldMsgs != null) {
+                            msgs[cleanTitle] = oldMsgs.map { it.copy(groupName = cleanTitle) }
+                            _messagesByGroup.value = msgs
+                        }
+                        _trackedGroups.value = updatedGroups
+                        _groupConfigs.value = configs
+                        saveTrackedGroupsToPrefs(updatedGroups)
+                        saveGroupConfigsToPrefs(configs)
+                        persistStateToFile(updatedGroups, _messagesByGroup.value, currentConfigsList(updatedGroups))
+                    }
+                    return@withLock
+                }
+                val matchedTitle = NotificationParser.matchTrackedGroup(cleanTitle, _trackedGroups.value) ?: return@withLock
+                val cfg = configs[matchedTitle] ?: return@withLock
+                if (cfg.chatJid.isNullOrBlank()) {
+                    configs[matchedTitle] = cfg.copy(chatJid = cleanJid)
+                    _groupConfigs.value = configs
+                    saveGroupConfigsToPrefs(configs)
+                }
+            }
+        }
+    }
+
     private val _githubToken = MutableStateFlow("")
     val githubToken: StateFlow<String> = _githubToken.asStateFlow()
 
@@ -2531,6 +2597,9 @@ class WADriveSyncRepository private constructor(context: Context) {
                         if (!cfg.lastIconHash.isNullOrBlank()) {
                             put("lastIconHash", cfg.lastIconHash)
                         }
+                        if (!cfg.chatJid.isNullOrBlank()) {
+                            put("chatJid", cfg.chatJid)
+                        }
                         cfg.pinnedMessage?.let { pin ->
                             put(
                                 "pinnedMessage",
@@ -2576,6 +2645,7 @@ class WADriveSyncRepository private constructor(context: Context) {
                     val lastIconHash = obj.optString("lastIconHash", "").trim()
                         .takeIf { it.isNotBlank() }
                         ?: MediaSyncHelper.computeDataUriIconHash(avatarUri)
+                    val chatJid = obj.optString("chatJid", "").trim().takeIf { it.isNotBlank() }
                     val pinnedMsg = obj.optJSONObject("pinnedMessage")?.let { pObj ->
                         val txt = NotificationParser.cleanBiDi(pObj.optString("messageText", "")).trim()
                         if (txt.isBlank()) null
@@ -2604,7 +2674,8 @@ class WADriveSyncRepository private constructor(context: Context) {
                             filters = filters,
                             customAccentHex = customAccentHex,
                             mentionAlertEnabled = mentionAlertEnabled,
-                            initialHistoryScannedAtMs = initialHistoryScannedAtMs
+                            initialHistoryScannedAtMs = initialHistoryScannedAtMs,
+                            chatJid = chatJid
                         )
                     )
                 }
@@ -8068,6 +8139,9 @@ class WADriveSyncRepository private constructor(context: Context) {
                             if (!cfg.lastIconHash.isNullOrBlank()) {
                                 put("lastIconHash", cfg.lastIconHash)
                             }
+                            if (!cfg.chatJid.isNullOrBlank()) {
+                                put("chatJid", cfg.chatJid)
+                            }
                             cfg.pinnedMessage?.let { pin ->
                                 put(
                                     "pinnedMessage",
@@ -8116,6 +8190,7 @@ class WADriveSyncRepository private constructor(context: Context) {
                             if (msg.isDeleted) put("isDeleted", true)
                             if (msg.deletedAt != null) put("deletedAt", msg.deletedAt)
                             if (msg.occurrenceOrdinal > 1) put("occurrenceOrdinal", msg.occurrenceOrdinal)
+                            if (!msg.waMessageId.isNullOrBlank()) put("waMessageId", msg.waMessageId)
                             if (msg.mentions.isNotEmpty()) {
                                 val mentionsArr = JSONArray()
                                 msg.mentions.forEach { mentionsArr.put(it) }
@@ -8499,6 +8574,11 @@ class WADriveSyncRepository private constructor(context: Context) {
                     ).trim().takeIf { it.isNotBlank() }
                         ?: loadedConfigs[waTitle]?.lastIconHash
                         ?: MediaSyncHelper.computeDataUriIconHash(avatarUri)
+                    val chatJid = obj.optString(
+                        "chatJid",
+                        loadedConfigs[waTitle]?.chatJid.orEmpty()
+                    ).trim().takeIf { it.isNotBlank() }
+                        ?: loadedConfigs[waTitle]?.chatJid
                     val pinnedMsg = obj.optJSONObject("pinnedMessage")?.let { pObj ->
                         val txt = NotificationParser.cleanBiDi(pObj.optString("messageText", "")).trim()
                         if (txt.isBlank()) null
@@ -8525,7 +8605,8 @@ class WADriveSyncRepository private constructor(context: Context) {
                         filters = filters,
                         customAccentHex = customAccentHex,
                         mentionAlertEnabled = mentionAlertEnabled,
-                        initialHistoryScannedAtMs = initialHistoryScannedAtMs
+                        initialHistoryScannedAtMs = initialHistoryScannedAtMs,
+                        chatJid = chatJid
                     )
                 }
             }
@@ -8736,7 +8817,8 @@ class WADriveSyncRepository private constructor(context: Context) {
                             isDeleted = isDeleted,
                             deletedAt = deletedAt,
                             occurrenceOrdinal = item.optInt("occurrenceOrdinal", 1).coerceAtLeast(1),
-                            mentions = mentionsList.distinct()
+                            mentions = mentionsList.distinct(),
+                            waMessageId = item.optString("waMessageId", "").trim().takeIf { it.isNotBlank() }
                         )
                         if (isTestMessage(msg) || HtmlGenerator.shouldExcludeMessage(msg)) {
                             removedAnyTestMessages = true

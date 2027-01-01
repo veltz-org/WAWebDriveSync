@@ -67,6 +67,9 @@ class KeepAliveForegroundService : Service() {
         isServiceRunning = true
         registerWakeUnlockReceiverIfNeeded()
         ServiceWatchdogWorker.schedule(applicationContext)
+        runCatching {
+            com.veltz_org.wadrivesync.web.WhatsAppWebEngine.ensureStarted(applicationContext)
+        }
         val reason = intent?.getStringExtra(EXTRA_START_REASON) ?: "start"
         if (reason != "watchdog") {
             runCatching {

@@ -168,38 +168,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val storagePermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    viewModel.refreshPermissions()
-                    if (!granted && !PermissionHelper.isStorageAccessGranted(context)) {
-                        runCatching {
-                            context.startActivity(
-                                PermissionHelper.buildSettingsIntent(
-                                    context,
-                                    PermissionType.STORAGE_ACCESS
-                                )
-                            )
-                        }
-                    }
-                }
-
-                val contactsPermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    viewModel.refreshPermissions()
-                    if (!granted && !PermissionHelper.isContactsPermissionGranted(context)) {
-                        runCatching {
-                            context.startActivity(
-                                PermissionHelper.buildSettingsIntent(
-                                    context,
-                                    PermissionType.CONTACTS_ACCESS
-                                )
-                            )
-                        }
-                    }
-                }
-
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
                         when (event) {
@@ -221,24 +189,19 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(viewModel) {
                     viewModel.startMidnightRolloverWatcher()
+                    com.veltz_org.wadrivesync.web.WhatsAppWebEngine.ensureStarted(context)
                 }
 
                 fun handlePermissionRequest(permission: AppPermissionState) {
-                    if (permission.usesRuntimeDialog && !permission.isGranted) {
-                        when (permission.type) {
-                            PermissionType.POST_NOTIFICATIONS_PERMISSION -> {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    runCatching {
-                                        context.startActivity(PermissionHelper.buildAppNotificationSettingsIntent(context))
-                                    }
-                                }
+                    if (permission.usesRuntimeDialog && !permission.isGranted &&
+                        permission.type == PermissionType.POST_NOTIFICATIONS_PERMISSION
+                    ) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            runCatching {
+                                context.startActivity(PermissionHelper.buildAppNotificationSettingsIntent(context))
                             }
-                            PermissionType.CONTACTS_ACCESS -> {
-                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
-                            }
-                            else -> storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                         }
                     } else {
                         runCatching {
@@ -253,47 +216,24 @@ class MainActivity : ComponentActivity() {
                 val whatsAppWebActiveChat by viewModel.whatsAppWebActiveChat.collectAsStateWithLifecycle()
                 val whatsAppWebStatusLabel by viewModel.whatsAppWebStatusLabel.collectAsStateWithLifecycle()
                 val trackedGroupTitles by viewModel.trackedGroupTitles.collectAsStateWithLifecycle()
-                val observerJs = remember(context) {
-                    runCatching {
-                        context.assets.open("wa_web_observer.js").bufferedReader().use { it.readText() }
-                    }.getOrDefault("")
-                }
-                var webViewRef by remember { mutableStateOf<WebView?>(null) }
-                var webDesktopFit by remember { mutableStateOf(true) }
-                var webLoadProgress by remember { mutableStateOf(0) }
-                var webLoadError by remember { mutableStateOf<String?>(null) }
-                val latestTrackedRef = androidx.compose.runtime.rememberUpdatedState(trackedGroupTitles)
+                val recentObservedChatTitles by viewModel.recentObservedChatTitles.collectAsStateWithLifecycle()
+                val webLoadProgress by com.veltz_org.wadrivesync.web.WhatsAppWebEngine.loadProgress.collectAsStateWithLifecycle()
+                val webLoadError by com.veltz_org.wadrivesync.web.WhatsAppWebEngine.loadError.collectAsStateWithLifecycle()
+                var webDesktopFit by remember { mutableStateOf(false) }
                 val isActiveChatTracked = remember(whatsAppWebActiveChat, trackedGroupTitles) {
                     val active = whatsAppWebActiveChat?.trim().orEmpty()
                     active.isNotEmpty() && NotificationParser.matchTrackedGroup(active, trackedGroupTitles) != null
                 }
 
-                LaunchedEffect(trackedGroupTitles, webViewRef) {
-                    pushTrackedGroupsToWebView(webViewRef, trackedGroupTitles)
-                }
+                val isWebScreenOpen = screen is AppScreen.WhatsAppWeb
 
-                DisposableEffect(lifecycleOwner, webViewRef) {
-                    val webLifecycleObserver = LifecycleEventObserver { _, event ->
-                        when (event) {
-                            Lifecycle.Event.ON_RESUME -> webViewRef?.onResume()
-                            Lifecycle.Event.ON_PAUSE -> webViewRef?.onPause()
-                            else -> Unit
+                DisposableEffect(isWebScreenOpen) {
+                    onDispose {
+                        if (isWebScreenOpen) {
+                            com.veltz_org.wadrivesync.web.WhatsAppWebEngine.detachFromActivity(context)
                         }
                     }
-                    lifecycleOwner.lifecycle.addObserver(webLifecycleObserver)
-                    onDispose {
-                        lifecycleOwner.lifecycle.removeObserver(webLifecycleObserver)
-                    }
                 }
-
-                DisposableEffect(Unit) {
-                    onDispose {
-                        webViewRef?.destroy()
-                        webViewRef = null
-                    }
-                }
-
-                val isWebScreenOpen = screen is AppScreen.WhatsAppWeb
 
                 BackHandler(enabled = isWebScreenOpen) {
                     viewModel.navigateBackFromWhatsAppWeb()
@@ -307,6 +247,26 @@ class MainActivity : ComponentActivity() {
                                 .background(MaterialTheme.colorScheme.background)
                                 .navigationBarsPadding()
                         ) {
+                            val trackChatByTitle: (String) -> Unit = { rawTitle ->
+                                val chat = rawTitle.trim()
+                                if (chat.isNotEmpty()) {
+                                    val added = viewModel.addTrackedGroup(
+                                        name = chat,
+                                        customDisplayName = null,
+                                        isIncognito = false,
+                                        filters = com.veltz_org.wadrivesync.data.model.GroupFilterConfig.NONE,
+                                        customAccentHex = null,
+                                        syncEnabled = true,
+                                        obfuscateFolderName = false,
+                                        mentionAlertEnabled = false
+                                    )
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (added) "Tracking \"$chat\"" else "\"$chat\" is already tracked",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
                             WhatsAppWebChromeOverlay(
                                 isLinked = isWhatsAppWebLinked,
                                 statusLabel = if (webLoadProgress in 1..99) {
@@ -316,35 +276,21 @@ class MainActivity : ComponentActivity() {
                                 },
                                 activeChat = whatsAppWebActiveChat,
                                 isActiveChatTracked = isActiveChatTracked,
+                                discoveredChats = recentObservedChatTitles,
+                                trackedGroupTitles = trackedGroupTitles,
                                 loadProgress = webLoadProgress,
                                 loadError = webLoadError,
                                 desktopFit = webDesktopFit,
                                 onTrackActiveChat = {
-                                    val chat = whatsAppWebActiveChat?.trim().orEmpty()
-                                    if (chat.isNotEmpty()) {
-                                        val added = viewModel.addTrackedGroup(
-                                            name = chat,
-                                            customDisplayName = null,
-                                            isIncognito = false,
-                                            filters = com.veltz_org.wadrivesync.data.model.GroupFilterConfig.NONE,
-                                            customAccentHex = null,
-                                            syncEnabled = true,
-                                            obfuscateFolderName = false,
-                                            mentionAlertEnabled = false
-                                        )
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            if (added) "Tracking \"$chat\"" else "\"$chat\" is already tracked",
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
+                                    trackChatByTitle(whatsAppWebActiveChat.orEmpty())
                                 },
+                                onTrackChat = trackChatByTitle,
                                 onToggleDesktopFit = {
                                     webDesktopFit = !webDesktopFit
-                                    setWhatsAppWebFitZoom(webViewRef, webDesktopFit)
+                                    com.veltz_org.wadrivesync.web.WhatsAppWebEngine.setDesktopFit(webDesktopFit)
                                 },
                                 onScanTrackedNow = {
-                                    triggerWhatsAppWebScanNow(webViewRef)
+                                    com.veltz_org.wadrivesync.web.WhatsAppWebEngine.scanTrackedNow()
                                     android.widget.Toast.makeText(
                                         context,
                                         "Scanning tracked chats…",
@@ -352,8 +298,7 @@ class MainActivity : ComponentActivity() {
                                     ).show()
                                 },
                                 onReload = {
-                                    webLoadError = null
-                                    com.veltz_org.wadrivesync.ui.screens.loadWhatsAppWeb(webViewRef)
+                                    com.veltz_org.wadrivesync.web.WhatsAppWebEngine.reload()
                                 },
                                 onBack = { viewModel.navigateBackFromWhatsAppWeb() }
                             )
@@ -361,23 +306,8 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxSize(),
-                                factory = { ctx ->
-                                    val existing = webViewRef
-                                    if (existing != null) {
-                                        (existing.parent as? android.view.ViewGroup)?.removeView(existing)
-                                        existing.visibility = android.view.View.VISIBLE
-                                        existing.onResume()
-                                        existing
-                                    } else {
-                                        createPersistentWhatsAppWebView(
-                                            context = ctx,
-                                            bridge = viewModel.webBridge,
-                                            observerJs = observerJs,
-                                            getTrackedTitles = { latestTrackedRef.value },
-                                            onProgressChanged = { webLoadProgress = it },
-                                            onErrorChanged = { webLoadError = it }
-                                        ).also { webViewRef = it }
-                                    }
+                                factory = {
+                                    com.veltz_org.wadrivesync.web.WhatsAppWebEngine.attachToActivity(this@MainActivity)
                                 },
                                 update = { view ->
                                     view.visibility = android.view.View.VISIBLE
@@ -514,12 +444,16 @@ class MainActivity : ComponentActivity() {
                     is AppScreen.GroupHistory -> {
                         val messagesByGroup by viewModel.messagesByGroup.collectAsStateWithLifecycle()
                         val trackedGroups by viewModel.groupSummaries.collectAsStateWithLifecycle()
-                        val groupMessages = remember(messagesByGroup, current.whatsappTitle) {
+                        val groupMessages = remember(messagesByGroup, current.whatsappTitle, current.displayName, current.folderName) {
                             messagesByGroup[current.whatsappTitle]
                                 ?: run {
-                                    val targetNorm = NotificationParser.normalizeGroupKey(current.whatsappTitle)
-                                    messagesByGroup.entries.firstOrNull {
-                                        NotificationParser.normalizeGroupKey(it.key) == targetNorm
+                                    val candidateKeys = listOfNotNull(
+                                        current.whatsappTitle,
+                                        current.displayName.takeIf { it.isNotBlank() },
+                                        current.folderName.takeIf { it.isNotBlank() }
+                                    ).map { NotificationParser.normalizeGroupKey(it) }.toSet()
+                                    messagesByGroup.entries.firstOrNull { (k, _) ->
+                                        NotificationParser.normalizeGroupKey(k) in candidateKeys
                                     }?.value.orEmpty()
                                 }
                         }
@@ -595,7 +529,7 @@ class MainActivity : ComponentActivity() {
                             whatsAppWebStatusLabel = whatsAppWebStatusLabel,
                             onOpenWhatsAppWeb = viewModel::openWhatsAppWeb,
                             onScanWhatsAppWebNow = {
-                                triggerWhatsAppWebScanNow(webViewRef)
+                                com.veltz_org.wadrivesync.web.WhatsAppWebEngine.scanTrackedNow()
                                 android.widget.Toast.makeText(
                                     context,
                                     "Scanning tracked chats…",
@@ -603,7 +537,7 @@ class MainActivity : ComponentActivity() {
                                 ).show()
                             },
                             onReloadWhatsAppWeb = {
-                                com.veltz_org.wadrivesync.ui.screens.loadWhatsAppWeb(webViewRef)
+                                com.veltz_org.wadrivesync.web.WhatsAppWebEngine.reload()
                                 android.widget.Toast.makeText(
                                     context,
                                     "Reloading WhatsApp Web…",
@@ -611,7 +545,7 @@ class MainActivity : ComponentActivity() {
                                 ).show()
                             },
                             onLogoutWhatsAppWeb = {
-                                logoutWhatsAppWeb(webViewRef)
+                                com.veltz_org.wadrivesync.web.WhatsAppWebEngine.logout(context)
                                 viewModel.resetWhatsAppWebStatus()
                                 android.widget.Toast.makeText(
                                     context,

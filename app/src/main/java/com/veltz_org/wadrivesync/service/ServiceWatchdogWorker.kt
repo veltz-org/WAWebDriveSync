@@ -22,6 +22,9 @@ class ServiceWatchdogWorker(
         KeepAliveForegroundService.clearServiceAlert(appCtx, isAccessibility = false)
         KeepAliveForegroundService.ensureRunningIfNeeded(appCtx, "watchdog")
         runCatching {
+            com.veltz_org.wadrivesync.web.WhatsAppWebEngine.ensureStarted(appCtx)
+        }
+        runCatching {
             com.veltz_org.wadrivesync.data.repository.WADriveSyncRepository
                 .getInstance(appCtx)
                 .resumePendingWorkAfterWake("watchdog")

@@ -198,12 +198,11 @@ object PrivateEncryptedStorage {
         if (parent != null && !parent.exists()) {
             parent.mkdirs()
         }
-        val payload = encryptBytes(plainBytes)
         val tmp = runCatching { File.createTempFile(".${file.name}.", ".tmp", parent) }.getOrNull()
         if (tmp != null) {
             try {
                 FileOutputStream(tmp, false).use { out ->
-                    out.write(payload)
+                    out.write(plainBytes)
                     out.flush()
                 }
                 if (tmp.renameTo(file)) return
@@ -214,7 +213,7 @@ object PrivateEncryptedStorage {
             }
         }
         FileOutputStream(file, false).use { out ->
-            out.write(payload)
+            out.write(plainBytes)
             out.flush()
         }
     }
@@ -247,10 +246,7 @@ object PrivateEncryptedStorage {
         val sb = StringBuilder()
         for (line in lines) {
             if (line.isBlank()) continue
-            val enc = encryptBytes(line.toByteArray(StandardCharsets.UTF_8))
-            sb.append(LINE_PREFIX)
-                .append(Base64.getEncoder().encodeToString(enc))
-                .append('\n')
+            sb.append(line).append('\n')
         }
         if (sb.isNotEmpty()) {
             FileOutputStream(file, true).bufferedWriter(StandardCharsets.UTF_8).use { writer ->

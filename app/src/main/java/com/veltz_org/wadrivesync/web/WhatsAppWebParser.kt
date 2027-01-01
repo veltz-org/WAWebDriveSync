@@ -21,11 +21,13 @@ data class ParsedPrePlainText(
 
 sealed interface WebBridgeEvent {
     data class Status(val loggedIn: Boolean, val activeChat: String?) : WebBridgeEvent
+    data class SyncState(val syncing: Boolean, val currentGroup: String?, val lastSyncMs: Long) : WebBridgeEvent
     data class DiscoveredChats(val chats: List<WebDiscoveredChat>) : WebBridgeEvent
     data class CapturedBatch(
         val chatName: String,
         val candidates: List<ExtractedMessageCandidate>,
-        val imageDataUrl: String? = null
+        val imageDataUrl: String? = null,
+        val chatJid: String? = null
     ) : WebBridgeEvent
 }
 
@@ -123,6 +125,16 @@ object WhatsAppWebParser {
                 )
             }
 
+            "sync_state" -> {
+                val group = obj.optString("currentGroup").trim().takeIf { it.isNotEmpty() }
+                val ts = obj.optLong("lastSyncMs", nowMs).takeIf { it > 0L } ?: nowMs
+                WebBridgeEvent.SyncState(
+                    syncing = obj.optBoolean("syncing", false),
+                    currentGroup = group,
+                    lastSyncMs = ts
+                )
+            }
+
             "chats" -> {
                 val arr = obj.optJSONArray("chats") ?: return null
                 val list = ArrayList<WebDiscoveredChat>(arr.length())
@@ -144,11 +156,13 @@ object WhatsAppWebParser {
             "messages" -> {
                 val chatName = obj.optString("chatName").trim()
                 if (chatName.isEmpty()) return null
+                val batchChatJid = obj.optString("chatJid").trim().takeIf { it.isNotEmpty() }
                 val arr = obj.optJSONArray("messages") ?: return null
                 val normKey = NotificationParser.normalizeGroupKey(chatName)
-                val convKey = "waweb:$normKey"
+                val convKey = batchChatJid ?: "waweb:$normKey"
                 val candidates = ArrayList<ExtractedMessageCandidate>(arr.length())
                 var inlineImageUrl: String? = null
+                var resolvedJid = batchChatJid
 
                 for (i in 0 until arr.length()) {
                     val m = arr.optJSONObject(i) ?: continue
@@ -163,6 +177,10 @@ object WhatsAppWebParser {
                     val audioLabel = m.optString("audioLabel").trim()
                     val mediaKind = m.optString("mediaKind").trim().lowercase()
                     val isForwarded = m.optBoolean("isForwarded", false)
+                    val msgChatJid = m.optString("chatJid").trim().takeIf { it.isNotEmpty() } ?: batchChatJid
+                    if (resolvedJid == null && msgChatJid != null) resolvedJid = msgChatJid
+                    val waMsgId = m.optString("waMessageId").trim().takeIf { it.isNotEmpty() }
+                        ?: m.optString("id").trim().takeIf { it.isNotEmpty() }
                     val pollLines = m.optJSONArray("pollLines")?.toStringList().orEmpty()
                     val imageUrl = m.optString("imageDataUrl").trim().takeIf { it.startsWith("data:image/") }
                     if (imageUrl != null && inlineImageUrl == null) {
@@ -225,12 +243,14 @@ object WhatsAppWebParser {
                             isEdited = isEdited,
                             isDeleted = isDeleted,
                             verifiedConversationTitle = chatName,
-                            conversationKey = convKey
+                            conversationKey = msgChatJid ?: convKey,
+                            waMessageId = waMsgId,
+                            chatJid = msgChatJid
                         )
                     )
                 }
                 if (candidates.isEmpty()) return null
-                WebBridgeEvent.CapturedBatch(chatName, candidates, inlineImageUrl)
+                WebBridgeEvent.CapturedBatch(chatName, candidates, inlineImageUrl, resolvedJid)
             }
 
             else -> null

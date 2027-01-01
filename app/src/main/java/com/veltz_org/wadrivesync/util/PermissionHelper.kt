@@ -163,7 +163,6 @@ object PermissionHelper {
     fun getRequiredPermissions(context: Context): List<AppPermissionState> = getPermissionStates(context)
 
     fun getPermissionStates(context: Context): List<AppPermissionState> {
-        val usesRuntimeStorage = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
         val states = mutableListOf(
             AppPermissionState(
                 type = PermissionType.BATTERY_OPTIMIZATION,
@@ -177,38 +176,20 @@ object PermissionHelper {
                 description = "Allows WADriveSync Web to install new APK versions directly from GitHub Releases.",
                 isGranted = isInstallPackagesGranted(context),
                 isOptional = true
-            ),
-            AppPermissionState(
-                type = PermissionType.STORAGE_ACCESS,
-                title = "All Files & Media Access",
-                description = "Optional — embedded WhatsApp Web captures inline media automatically without needing WhatsApp folder access.",
-                isGranted = isStoragePermissionGranted(context),
-                usesRuntimeDialog = usesRuntimeStorage,
-                isOptional = true
             )
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             states.add(
                 AppPermissionState(
                     type = PermissionType.POST_NOTIFICATIONS_PERMISSION,
-                    title = "Service Health & Keep-Alive Notifications",
-                    description = "Lets Android show the low-priority keep-alive badge and alert you immediately if a capture service is killed overnight.",
+                    title = "Background Sync Status Notification",
+                    description = "Shows the quiet background sync status indicator so Android keeps WhatsApp Web syncing reliably.",
                     isGranted = isPostNotificationsGranted(context),
                     usesRuntimeDialog = true,
                     isOptional = true
                 )
             )
         }
-        states.add(
-            AppPermissionState(
-                type = PermissionType.CONTACTS_ACCESS,
-                title = "Contacts Phone Lookup",
-                description = "Optional — resolves phone numbers for shared WhatsApp contact cards (even old ones) so every shared contact becomes a clickable WhatsApp button.",
-                isGranted = isContactsPermissionGranted(context),
-                usesRuntimeDialog = true,
-                isOptional = true
-            )
-        )
         return states
     }
 
