@@ -732,11 +732,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val result = FolderSyncManager.verifyAndTestTargetFolder(appContext)
             repository.updateSelectedFolder()
+            var detailMsg = result.detailMessage
+            if (result.success) {
+                val autoTransfer = runCatching {
+                    repository.importTransferBackupFromDriveFolderIfPresent(onlyWhenEmpty = true)
+                }.getOrNull()
+                if (autoTransfer != null) {
+                    val restoredUrl = repository.webAppUrl.value.trim()
+                    if (restoredUrl.isNotBlank() && DriveLinkerScript.validateWebAppUrlFormat(restoredUrl) == null) {
+                        verifyAppsScriptUrl(restoredUrl)
+                    }
+                    repository.refreshDriveLinkerStatusAsync()
+                    checkForUpdates(silent = true)
+                    val scriptSuffix = if (restoredUrl.isNotBlank()) " + Apps Script" else ""
+                    detailMsg = "${result.detailMessage} Auto-imported ${autoTransfer.groupCount} group(s), ${autoTransfer.messageCount} messages$scriptSuffix!"
+                }
+            }
             _setupWizardState.value = _setupWizardState.value.copy(
                 folderVerification = if (result.success) {
-                    FolderVerificationUiStatus.Verified(result.folderName, result.detailMessage)
+                    FolderVerificationUiStatus.Verified(result.folderName, detailMsg)
                 } else {
-                    FolderVerificationUiStatus.Failed(result.detailMessage)
+                    FolderVerificationUiStatus.Failed(detailMsg)
                 }
             )
         }
@@ -1012,6 +1028,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportTransferBackupToDriveFolder(
+        onResult: (Result<com.veltz_org.wadrivesync.data.backup.FullBackupManager.BackupSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                repository.exportTransferBackupToDriveFolder()
+            }
+            onResult(result)
+        }
+    }
+
+    fun importTransferBackupFromDriveFolder(
+        onResult: (Result<com.veltz_org.wadrivesync.data.backup.FullBackupManager.BackupSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                repository.importTransferBackupFromDriveFolderIfPresent(onlyWhenEmpty = false)
+                    ?: error("No transfer backup (${com.veltz_org.wadrivesync.data.backup.FullBackupManager.TRANSFER_BACKUP_FILE_NAME}) found in the selected Drive folder.")
+            }
+            if (result.isSuccess) {
+                val restoredUrl = repository.webAppUrl.value.trim()
+                if (restoredUrl.isNotBlank() && DriveLinkerScript.validateWebAppUrlFormat(restoredUrl) == null) {
+                    verifyAppsScriptUrl(restoredUrl)
+                }
+                repository.refreshDriveLinkerStatusAsync()
+                checkForUpdates(silent = true)
+            }
+            onResult(result)
+        }
+    }
+
     fun importFullBackupFromUri(
         uri: Uri,
         targetGroupWhatsappTitle: String? = null,
@@ -1024,6 +1071,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ?: error("Could not open backup file for reading")
                 }
                 repository.importFullBackupJson(jsonText, targetGroupWhatsappTitle)
+            }
+            if (result.isSuccess) {
+                val restoredUrl = repository.webAppUrl.value.trim()
+                if (restoredUrl.isNotBlank() && DriveLinkerScript.validateWebAppUrlFormat(restoredUrl) == null) {
+                    verifyAppsScriptUrl(restoredUrl)
+                }
+                repository.refreshDriveLinkerStatusAsync()
+                checkForUpdates(silent = true)
             }
             onResult(result)
         }

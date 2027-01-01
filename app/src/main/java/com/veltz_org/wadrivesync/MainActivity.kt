@@ -689,6 +689,40 @@ class MainActivity : ComponentActivity() {
                                 pendingImportTargetGroup = null
                                 importBackupLauncher.launch(arrayOf("application/json", "*/*"))
                             },
+                            onSaveTransferBackupToDrive = {
+                                viewModel.exportTransferBackupToDriveFolder { result ->
+                                    result.onSuccess { summary ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Saved transfer backup to Drive folder (${summary.groupCount} group(s), ${summary.messageCount} messages)",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }.onFailure { err ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            err.message ?: "Failed to save transfer backup to Drive folder",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            },
+                            onImportTransferBackupFromDrive = {
+                                viewModel.importTransferBackupFromDriveFolder { result ->
+                                    result.onSuccess { summary ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Imported from Drive folder (${summary.groupCount} group(s), ${summary.messageCount} messages)",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }.onFailure { err ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            err.message ?: "No transfer backup found in Drive folder",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            },
                             appThemeMode = appearanceConfig.themeMode,
                             appAccentPreset = appearanceConfig.accentPreset,
                             pureBlackOled = appearanceConfig.pureBlackOled,

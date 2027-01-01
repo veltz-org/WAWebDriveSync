@@ -3844,6 +3844,7 @@ class WADriveSyncRepository private constructor(context: Context) {
                     backupType = FullBackupManager.BACKUP_TYPE_FULL,
                     exportedAtMs = nowMs,
                     appVersionName = com.veltz_org.wadrivesync.updater.AppUpdater.getCurrentVersionName(appContext),
+                    sourceAppId = com.veltz_org.wadrivesync.BuildConfig.APPLICATION_ID,
                     driveSyncMode = _driveSyncMode.value,
                     driveSyncIntervalMinutes = _driveSyncIntervalMinutes.value,
                     messageDetectionMode = _messageDetectionMode.value,
@@ -3898,6 +3899,25 @@ class WADriveSyncRepository private constructor(context: Context) {
         }
     }
 
+    suspend fun exportTransferBackupToDriveFolder(): FullBackupManager.BackupSummary = withContext(Dispatchers.IO) {
+        val (json, summary) = exportFullBackupJson(selectedGroupTitles = null)
+        val ok = FolderSyncManager.saveTransferBackupToSelectedFolder(appContext, json)
+        if (!ok) {
+            error("Could not write transfer backup to the selected Drive folder. Make sure a folder is selected and writable.")
+        }
+        summary
+    }
+
+    suspend fun importTransferBackupFromDriveFolderIfPresent(
+        onlyWhenEmpty: Boolean = false
+    ): FullBackupManager.BackupSummary? = withContext(Dispatchers.IO) {
+        if (onlyWhenEmpty && _trackedGroups.value.isNotEmpty()) {
+            return@withContext null
+        }
+        val json = FolderSyncManager.readTransferBackupFromSelectedFolder(appContext) ?: return@withContext null
+        importFullBackupJson(json, targetGroupWhatsappTitle = null)
+    }
+
     suspend fun importFullBackupJson(
         jsonText: String,
         targetGroupWhatsappTitle: String? = null
@@ -3919,7 +3939,15 @@ class WADriveSyncRepository private constructor(context: Context) {
             val restoredDriveSyncMode = normalizeUiDriveSyncMode(payload.driveSyncMode)
             // 1. Restore settings & preferences
             val effectiveWebAppUrl = payload.webAppUrl.trim().ifBlank { _webAppUrl.value }
-            val effectiveGithubToken = AppUpdater.normalizeGithubToken(payload.githubToken) ?: _githubToken.value
+            val allowTokenImport = FullBackupManager.shouldImportGithubToken(
+                sourceAppId = payload.sourceAppId,
+                currentAppId = com.veltz_org.wadrivesync.BuildConfig.APPLICATION_ID
+            )
+            val effectiveGithubToken = if (allowTokenImport) {
+                AppUpdater.normalizeGithubToken(payload.githubToken) ?: _githubToken.value
+            } else {
+                _githubToken.value
+            }
             prefs.edit()
                 .putString(KEY_DRIVE_SYNC_MODE, restoredDriveSyncMode.prefValue)
                 .putInt(KEY_DRIVE_SYNC_INTERVAL_MINUTES, payload.driveSyncIntervalMinutes)

@@ -3327,6 +3327,53 @@ object FolderSyncManager {
         return prefs.getString(KEY_CACHED_FILE_HASHES_JSON, null)?.takeIf { it.isNotBlank() }
     }
 
+    suspend fun saveTransferBackupToSelectedFolder(
+        context: Context,
+        backupJson: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            val rootDoc = resolveRootDocumentFile(context, createMissingSubfolder = true) ?: return@withLock false
+            if (!rootDoc.exists() || !rootDoc.isDirectory || !rootDoc.canWrite()) return@withLock false
+            runCatching {
+                val existing = rootDoc.listFiles().firstOrNull {
+                    it.isFile && it.name.equals(
+                        com.veltz_org.wadrivesync.data.backup.FullBackupManager.TRANSFER_BACKUP_FILE_NAME,
+                        ignoreCase = true
+                    )
+                }
+                val target = existing ?: rootDoc.createFile(
+                    "application/json",
+                    com.veltz_org.wadrivesync.data.backup.FullBackupManager.TRANSFER_BACKUP_FILE_NAME
+                ) ?: return@withLock false
+                val bytes = backupJson.toByteArray(Charsets.UTF_8)
+                context.contentResolver.openOutputStream(target.uri, "wt")?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: return@withLock false
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    suspend fun readTransferBackupFromSelectedFolder(context: Context): String? = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            val rootDoc = resolveRootDocumentFile(context, createMissingSubfolder = false) ?: return@withLock null
+            if (!rootDoc.exists() || !rootDoc.isDirectory) return@withLock null
+            val file = rootDoc.listFiles().firstOrNull {
+                it.isFile && it.name.equals(
+                    com.veltz_org.wadrivesync.data.backup.FullBackupManager.TRANSFER_BACKUP_FILE_NAME,
+                    ignoreCase = true
+                )
+            } ?: return@withLock null
+            runCatching {
+                context.contentResolver.openInputStream(file.uri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+    }
+
     fun restoreFolderAndCachesFromBackup(
         context: Context,
         treeUriStr: String?,
@@ -3336,41 +3383,56 @@ object FolderSyncManager {
         cachedFileHashesJson: String?
     ): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val cleanUriStr = treeUriStr?.trim()?.takeIf { it.isNotBlank() } ?: return false
-        val parsedUri = runCatching { Uri.parse(cleanUriStr) }.getOrNull() ?: return false
-        val canAccess = runCatching {
+        val cleanUriStr = treeUriStr?.trim()?.takeIf { it.isNotBlank() }
+        val parsedUri = cleanUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val canAccessBackupUri = parsedUri != null && runCatching {
             DocumentFile.fromTreeUri(context, parsedUri)?.canWrite() == true
         }.getOrDefault(false)
-        if (!canAccess) return false
 
-        val editor = prefs.edit()
-            .putString(KEY_TREE_URI, cleanUriStr)
-            .remove(KEY_LEGACY_GS_CLEANED_TREE_URI)
-        val cleanFolder = folderName?.trim()?.takeIf { it.isNotBlank() }
-        if (cleanFolder != null) {
-            editor.putString(KEY_FOLDER_NAME, cleanFolder)
+        if (canAccessBackupUri && cleanUriStr != null) {
+            val editor = prefs.edit()
+                .putString(KEY_TREE_URI, cleanUriStr)
+                .remove(KEY_LEGACY_GS_CLEANED_TREE_URI)
+            val cleanFolder = folderName?.trim()?.takeIf { it.isNotBlank() }
+            if (cleanFolder != null) {
+                editor.putString(KEY_FOLDER_NAME, cleanFolder)
+            }
+            val cleanSub = subfolderName?.trim()?.takeIf { it.isNotBlank() }
+            if (cleanSub != null) {
+                editor.putString(KEY_TARGET_SUBFOLDER, cleanSub)
+            } else {
+                editor.remove(KEY_TARGET_SUBFOLDER)
+            }
+            if (!cachedDriveUrlsJson.isNullOrBlank()) {
+                editor.putString(KEY_CACHED_URLS_TREE_URI, cleanUriStr)
+                editor.putString(KEY_CACHED_DRIVE_URLS_JSON, cachedDriveUrlsJson)
+            }
+            if (!cachedFileHashesJson.isNullOrBlank()) {
+                editor.putString(KEY_CACHED_URLS_TREE_URI, cleanUriStr)
+                editor.putString(KEY_CACHED_FILE_HASHES_JSON, cachedFileHashesJson)
+            }
+            editor.apply()
+            sessionDirCache.clear()
+            sessionSafDirCache.clear()
+            sessionVerifiedUniqueDirKeys.clear()
+            sessionWritableVerifiedUntilMs.clear()
+            lastUniqueDirResetMs = 0L
+            sessionDirCacheTreeUri = null
+            return true
         }
-        val cleanSub = subfolderName?.trim()?.takeIf { it.isNotBlank() }
-        if (cleanSub != null) {
-            editor.putString(KEY_TARGET_SUBFOLDER, cleanSub)
-        } else {
-            editor.remove(KEY_TARGET_SUBFOLDER)
+
+        val activeTreeUri = prefs.getString(KEY_TREE_URI, null)?.trim()?.takeIf { it.isNotBlank() }
+        if (activeTreeUri != null && (!cachedDriveUrlsJson.isNullOrBlank() || !cachedFileHashesJson.isNullOrBlank())) {
+            val editor = prefs.edit().putString(KEY_CACHED_URLS_TREE_URI, activeTreeUri)
+            if (!cachedDriveUrlsJson.isNullOrBlank()) {
+                editor.putString(KEY_CACHED_DRIVE_URLS_JSON, cachedDriveUrlsJson)
+            }
+            if (!cachedFileHashesJson.isNullOrBlank()) {
+                editor.putString(KEY_CACHED_FILE_HASHES_JSON, cachedFileHashesJson)
+            }
+            editor.apply()
+            return true
         }
-        if (!cachedDriveUrlsJson.isNullOrBlank()) {
-            editor.putString(KEY_CACHED_URLS_TREE_URI, cleanUriStr)
-            editor.putString(KEY_CACHED_DRIVE_URLS_JSON, cachedDriveUrlsJson)
-        }
-        if (!cachedFileHashesJson.isNullOrBlank()) {
-            editor.putString(KEY_CACHED_URLS_TREE_URI, cleanUriStr)
-            editor.putString(KEY_CACHED_FILE_HASHES_JSON, cachedFileHashesJson)
-        }
-        editor.apply()
-        sessionDirCache.clear()
-        sessionSafDirCache.clear()
-        sessionVerifiedUniqueDirKeys.clear()
-        sessionWritableVerifiedUntilMs.clear()
-        lastUniqueDirResetMs = 0L
-        sessionDirCacheTreeUri = null
-        return true
+        return false
     }
 }

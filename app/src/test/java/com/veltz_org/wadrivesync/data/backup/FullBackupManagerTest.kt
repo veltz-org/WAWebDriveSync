@@ -244,4 +244,43 @@ class FullBackupManagerTest {
         assertTrue(multiFile.startsWith("WADriveSync-Groups-3-"))
         assertTrue(multiFile.endsWith(".json"))
     }
+
+    @Test
+    fun crossAppTransferPreservesAppsScriptFolderAndIsolatesGithubToken() {
+        val payload = FullBackupManager.FullBackupPayload(
+            schemaVersion = FullBackupManager.CURRENT_SCHEMA_VERSION,
+            backupType = FullBackupManager.BACKUP_TYPE_FULL,
+            exportedAtMs = 1_700_700_000_000L,
+            appVersionName = "1.0.170",
+            sourceAppId = "com.veltz_org.wadrivesync",
+            webAppUrl = "https://script.google.com/macros/s/AKfycb_transfer_test/exec",
+            githubToken = "ghp_classic_private_token_1234567890",
+            selectedFolderName = "WADriveSync",
+            driveSubfolderName = "WADriveSync",
+            cachedDriveUrlsJson = """{"Family":"https://drive.google.com/drive/folders/abc"}""",
+            cachedFileHashesJson = """{"index.html":"deadbeef"}""",
+            trackedGroups = listOf(
+                TrackedGroupConfig(
+                    whatsappTitle = "Family",
+                    displayName = "My Family",
+                    folderName = "Family",
+                    orderIndex = 0
+                )
+            )
+        )
+        val parsed = FullBackupManager.parseFromJson(FullBackupManager.serializeToJson(payload))
+        assertEquals("com.veltz_org.wadrivesync", parsed.sourceAppId)
+        assertEquals("https://script.google.com/macros/s/AKfycb_transfer_test/exec", parsed.webAppUrl)
+        assertEquals("WADriveSync", parsed.selectedFolderName)
+        assertEquals(payload.cachedDriveUrlsJson, parsed.cachedDriveUrlsJson)
+        assertEquals(payload.cachedFileHashesJson, parsed.cachedFileHashesJson)
+
+        // Same-app restore allows GitHub token; cross-app WADriveSync -> WAWebDriveSync isolates it
+        assertTrue(FullBackupManager.shouldImportGithubToken("com.veltz_org.wadrivesync", "com.veltz_org.wadrivesync"))
+        assertTrue(FullBackupManager.shouldImportGithubToken("com.veltz_org.wawebdrivesync", "com.veltz_org.wawebdrivesync"))
+        assertTrue(!FullBackupManager.shouldImportGithubToken("com.veltz_org.wadrivesync", "com.veltz_org.wawebdrivesync"))
+        assertTrue(!FullBackupManager.shouldImportGithubToken("", "com.veltz_org.wawebdrivesync"))
+        assertTrue(FullBackupManager.shouldImportGithubToken("", "com.veltz_org.wadrivesync"))
+        assertEquals("_wa_transfer_backup.json", FullBackupManager.TRANSFER_BACKUP_FILE_NAME)
+    }
 }

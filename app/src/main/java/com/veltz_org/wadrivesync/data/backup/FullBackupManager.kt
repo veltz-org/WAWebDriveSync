@@ -29,6 +29,22 @@ object FullBackupManager {
     const val CURRENT_SCHEMA_VERSION = 2
     const val BACKUP_TYPE_FULL = "full"
     const val BACKUP_TYPE_GROUPS = "groups"
+    const val TRANSFER_BACKUP_FILE_NAME = "_wa_transfer_backup.json"
+
+    /**
+     * Only import a GitHub token from a backup when it came from the same Android application ID
+     * (or a legacy backup without `sourceAppId` when the target app is the classic WADriveSync app).
+     * Cross-app transfers (e.g. WADriveSync -> WAWebDriveSync) skip the token so public-repo
+     * auto-updates never fail with a token scoped to the other repository.
+     */
+    fun shouldImportGithubToken(sourceAppId: String?, currentAppId: String): Boolean {
+        val src = sourceAppId?.trim().orEmpty()
+        val cur = currentAppId.trim()
+        if (src.isNotEmpty()) {
+            return src.equals(cur, ignoreCase = true)
+        }
+        return cur.equals("com.veltz_org.wadrivesync", ignoreCase = true)
+    }
 
     fun serializeGroupFiltersJson(filters: GroupFilterConfig): JSONObject {
         val norm = filters.normalized()
@@ -85,6 +101,7 @@ object FullBackupManager {
         val backupType: String = BACKUP_TYPE_FULL,
         val exportedAtMs: Long = System.currentTimeMillis(),
         val appVersionName: String = "",
+        val sourceAppId: String = "",
         val driveSyncMode: DriveSyncMode = DriveSyncMode.WHEN_CHARGING,
         val driveSyncIntervalMinutes: Int = DriveSyncMode.DEFAULT_INTERVAL_MINUTES,
         val messageDetectionMode: MessageDetectionMode = MessageDetectionMode.BATTERY_SAVER,
@@ -170,6 +187,9 @@ object FullBackupManager {
         root.put("backupType", payload.backupType)
         root.put("exportedAtMs", payload.exportedAtMs)
         root.put("appVersionName", payload.appVersionName)
+        if (payload.sourceAppId.isNotBlank()) {
+            root.put("sourceAppId", payload.sourceAppId)
+        }
 
         if (payload.backupType == BACKUP_TYPE_FULL) {
             val settings = JSONObject().apply {
@@ -545,6 +565,7 @@ object FullBackupManager {
             backupType = backupType,
             exportedAtMs = root.optLong("exportedAtMs", System.currentTimeMillis()),
             appVersionName = root.optString("appVersionName", ""),
+            sourceAppId = root.optString("sourceAppId", "").trim(),
             driveSyncMode = driveSyncMode,
             driveSyncIntervalMinutes = driveSyncInterval,
             messageDetectionMode = detectionMode,

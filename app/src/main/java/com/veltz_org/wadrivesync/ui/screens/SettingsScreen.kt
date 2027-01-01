@@ -301,6 +301,8 @@ fun SettingsScreen(
     onExportFullBackup: () -> Unit = {},
     onExportSelectedGroups: (Set<String>) -> Unit = {},
     onImportFullBackup: () -> Unit = {},
+    onSaveTransferBackupToDrive: () -> Unit = {},
+    onImportTransferBackupFromDrive: () -> Unit = {},
     appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
     appAccentPreset: AppAccentPreset = AppAccentPreset.DEFAULT,
     pureBlackOled: Boolean = false,
@@ -592,6 +594,9 @@ fun SettingsScreen(
                 onExportFullBackup = onExportFullBackup,
                 onExportSelectedGroups = onExportSelectedGroups,
                 onImportFullBackup = onImportFullBackup,
+                hasFolder = !selectedFolderName.isNullOrBlank(),
+                onSaveTransferBackupToDrive = onSaveTransferBackupToDrive,
+                onImportTransferBackupFromDrive = onImportTransferBackupFromDrive,
                 onClearDiagnostics = onClearDiagnostics,
                 onShareDiagnostics = onShareDiagnostics
             )
@@ -2773,6 +2778,9 @@ private fun BackupAndLogsSubMenu(
     onExportFullBackup: () -> Unit,
     onExportSelectedGroups: (Set<String>) -> Unit,
     onImportFullBackup: () -> Unit,
+    hasFolder: Boolean = false,
+    onSaveTransferBackupToDrive: () -> Unit = {},
+    onImportTransferBackupFromDrive: () -> Unit = {},
     onClearDiagnostics: () -> Unit,
     onShareDiagnostics: () -> Unit
 ) {
@@ -2994,6 +3002,31 @@ private fun BackupAndLogsSubMenu(
                             .defaultMinSize(minHeight = AppDesignTokens.MinButtonHeight)
                     ) {
                         Text("Import Backup", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (hasFolder) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onImportTransferBackupFromDrive,
+                            shape = AppDesignTokens.ButtonShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = AppDesignTokens.MinButtonHeight)
+                        ) {
+                            Text("Import from Drive", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(
+                            onClick = onSaveTransferBackupToDrive,
+                            shape = AppDesignTokens.ButtonShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = AppDesignTokens.MinButtonHeight)
+                        ) {
+                            Text("Save to Drive", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 if (trackedGroups.isNotEmpty()) {

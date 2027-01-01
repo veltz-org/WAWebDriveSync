@@ -229,7 +229,7 @@ object AppUpdater {
                 val buildGuess = parseBuildNumber(tagName, tagName, "")
                 val verClean = extractCleanVersionName(tagName, tagName, buildGuess)
                 if (buildGuess > 0) {
-                    "https://github.com/veltz-org/WAdrivesync/releases/download/$tagName/WADriveSync-v$verClean-build$buildGuess.apk"
+                    "https://github.com/veltz-org/WAWebDriveSync/releases/download/$tagName/WAWebDriveSync-v$verClean-build$buildGuess.apk"
                 } else {
                     return@runCatching null
                 }
@@ -265,8 +265,8 @@ object AppUpdater {
         var res = fetchGithubApiJson(GITHUB_RELEASES_API, cleanToken)
         var usedAuth = cleanToken != null
 
-        // If an old/expired/mis-scoped token fails with 401/403, retry unauthenticated (works if repo is public)
-        if (usedAuth && (res.statusCode == 401 || res.statusCode == 403)) {
+        // If an old/expired/mis-scoped token fails with 401/403/404, retry unauthenticated (works because WAWebDriveSync is public)
+        if (usedAuth && (res.statusCode == 401 || res.statusCode == 403 || res.statusCode == 404)) {
             val unauthRes = fetchGithubApiJson(GITHUB_RELEASES_API, null)
             if (unauthRes.statusCode in 200..299) {
                 res = unauthRes
@@ -294,9 +294,9 @@ object AppUpdater {
             res.errorMessage?.contains("rate limit", ignoreCase = true) == true
         val hint = when {
             res.statusCode == 404 -> if (cleanToken == null) {
-                "HTTP 404: No published Releases found yet (if this repo is private, add a read-only GitHub Token in Settings)."
+                "HTTP 404: No published Releases found yet on veltz-org/WAWebDriveSync."
             } else {
-                "HTTP 404: No Releases found or token lacks 'Contents: Read-only' access to veltz-org/WAdrivesync."
+                "HTTP 404: No Releases found or token lacks 'Contents: Read-only' access to veltz-org/WAWebDriveSync."
             }
             isRateLimit ->
                 "HTTP ${res.statusCode}: GitHub API rate limit reached. Try again shortly or add a read-only GitHub Token in Settings."
@@ -305,7 +305,7 @@ object AppUpdater {
             res.statusCode == 403 -> {
                 val detail = res.errorMessage?.let { " ($it)" }.orEmpty()
                 if (cleanToken != null) {
-                    "HTTP 403: GitHub Token lacks 'Contents: Read-only' permission for veltz-org/WAdrivesync$detail."
+                    "HTTP 403: GitHub Token lacks 'Contents: Read-only' permission for veltz-org/WAWebDriveSync$detail."
                 } else {
                     "HTTP 403: GitHub access forbidden$detail."
                 }
